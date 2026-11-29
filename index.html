@@ -145,6 +145,28 @@ iframe{width:100%;border:0;border-radius:14px;background:#000}
 .vmeta{background:var(--s1);border:1px solid var(--line2);border-radius:16px;padding:16px 18px;margin-bottom:16px}
 .fgrid>.panel:last-child{margin-top:0!important}}
 .tab .ic,.tab .sh{display:none}
+table.team th[scope=row]{color:#fff;font-size:15px;font-weight:700;text-transform:none;letter-spacing:0;border-top:1px solid var(--line);padding:13px 8px;vertical-align:top}
+table.team th small{display:block;color:var(--faint);font-weight:500;font-size:12px}
+table.team td{vertical-align:top}table.team td b{display:block;font-size:24px;line-height:1.2;letter-spacing:-.02em}
+table.team tr.tot>*{background:rgba(111,155,255,.12)}
+.tr{display:block;font-size:12.5px;color:var(--faint);font-weight:600;white-space:nowrap}.tr.up{color:var(--ok)}.tr.down{color:var(--bad)}
+.low{display:block;font-size:11.5px;color:var(--champ)}
+.evo{border-top:1px solid var(--line);margin-top:18px;padding-top:14px}
+.evohead{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;font-size:16px}.evov{font-size:22px}.evohead .tr{display:inline;margin-left:6px}
+.chart{position:relative;display:flex;align-items:flex-end;gap:8px;height:168px;margin-top:10px}.chart.dense{gap:3px}
+.chart .col{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%}
+.chart em{position:relative;z-index:1;font:600 12.5px var(--ui);font-style:normal;margin-bottom:3px}
+.chart i{display:block;width:100%;max-width:46px;border-radius:5px 5px 0 0;background:var(--star2)}.chart i.ok{background:var(--ok)}.chart i.low{opacity:.4}
+.chart small{height:22px;line-height:22px;font-size:11.5px;color:var(--faint);white-space:nowrap}.chart small.now{color:var(--champ);font-weight:700}
+.chart.dense small{align-self:stretch;display:flex;justify-content:center}
+.chart .goal{position:absolute;left:0;right:0;border-top:1px dashed rgba(242,193,78,.65);pointer-events:none}@media(max-width:760px){
+  table.team,table.team tbody{display:block}table.team thead{display:none}
+  table.team tr{display:grid;grid-template-columns:1fr 1fr 1fr;border:1px solid var(--line2);border-radius:12px;margin-top:10px;overflow:hidden}
+  table.team th[scope=row]{grid-column:1/-1;border:0;padding:10px 10px 4px}
+  table.team td{border:0;padding:8px 10px}table.team td::before{content:attr(data-l);display:block;font-size:11px;color:var(--faint)}
+  table.team tr.tot{background:rgba(111,155,255,.12)}table.team tr.tot>*{background:none}
+  table.team td b{font-size:20px}.chart{gap:4px}.chart small{font-size:10px}.tr{white-space:normal}
+}
 @media(max-width:760px){
   header.app{padding:0 16px;backdrop-filter:none;background:rgba(6,9,18,.96);justify-content:space-between}
   nav.tabs{position:fixed;left:0;right:0;bottom:0;margin:0;z-index:30;height:calc(62px + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);justify-content:space-around;gap:0;background:rgba(8,12,24,.96);backdrop-filter:blur(16px);border-top:1px solid var(--line2);flex:none}
@@ -187,7 +209,7 @@ const isWeekday = d => { const w = d.getDay(); return w >= 1 && w <= 5; };
 const initials = n => (String(n||'?').split(/[\s._-]+/).filter(Boolean).map(w=>w[0]).slice(0,2).join('')||'?').toUpperCase();
 const nf = n => Number(n).toLocaleString('fr-FR');
 
-let S = { user:null, profile:null, stats:{}, items:[], done:new Set(), lessons:[], ldone:new Set(), tab:'accueil', period:'jour', hp:'jour', ap:{k:'mois',from:'',to:''}, openLesson:null, editDay:null };
+let S = { user:null, profile:null, stats:{}, items:[], done:new Set(), lessons:[], ldone:new Set(), tab:'accueil', period:'jour', hp:'jour', ap:{k:'mois',from:'',to:''}, openLesson:null, editDay:null, team:null, tv:'vue', tp:'7', tm:'answered' };
 
 async function init(){
   const { data:{ session } } = await sb.auth.getSession();
@@ -306,7 +328,8 @@ function render(){
   <nav class="tabs">${tabs.map(([k,l,s,i])=>`<button class="tab ${S.tab===k?'on':''}" data-t="${k}">${i}<span class="lg">${l}</span><span class="sh">${s}</span></button>`).join('')}</nav>
   <span class="who">Salut ${esc(S.profile.name)}</span><button class="link" id="out">Déconnexion</button></header><main id="view"></main>`;
   $app.querySelectorAll('.tab').forEach(b => b.onclick = () => { S.tab = b.dataset.t; history.replaceState(null, '', '#' + S.tab); render(); window.scrollTo(0,0); });
-  document.getElementById('out').onclick = async () => { await sb.auth.signOut(); renderLogin(); };
+  document.getElementById('out').onclick = async () => { await sb.auth.signOut(); S.team = null; renderLogin(); };
+  S.team = null; // statistiques d'équipe rechargées à chaque changement d'onglet
   ({accueil:vAccueil, stats:vStats, formation:vFormation, profil:vProfil, admin:vAdmin})[S.tab]();
 }
 const view = () => document.getElementById('view');
@@ -348,7 +371,89 @@ function replaysBlock(){
   return `<h2 style="margin:34px 0 14px">Rediffusions des lives et réunions ponctuelles</h2><div id="repbox">${repInner()}</div>`;
 }
 
+/* ===== Accueil admin : statistiques d'équipe (lecture de tous réservée à l'admin par la base, RLS) ===== */
+const TM = [
+  {k:'calls', l:'Appels tentés'},
+  {k:'answered', l:'Décrochés', goal:GOAL},
+  {k:'meetings', l:'RDV pris', goal:GOAL_RDV},
+  {k:'pd', l:'% décroché', num:'answered', den:'calls'},
+  {k:'pr', l:'% RDV', num:'meetings', den:'answered'}
+];
+const dAdd = (k,n) => { const d = parse(k); d.setDate(d.getDate()+n); return ymd(d); };
+const dShort = k => parse(k).toLocaleDateString('fr-FR',{day:'2-digit',month:'2-digit'});
+function tmRanges(p){
+  const t = today();
+  if(p==='jour'){ let y = dAdd(t,-1); while(!isWeekday(parse(y))) y = dAdd(y,-1); return {cur:[t,t], prev:[y,y]}; }
+  const n = +p; return {cur:[dAdd(t,1-n),t], prev:[dAdd(t,1-2*n),dAdd(t,-n)]};
+}
+const tmAgg = rows => rows.reduce((a,r)=>{ a.n++; a.calls+=r.calls||0; a.answered+=r.answered||0; a.meetings+=r.meetings||0; return a; }, {n:0,calls:0,answered:0,meetings:0});
+const tmVal = (a,m) => !a.n ? null : m.den ? (a[m.den] ? a[m.num]/a[m.den]*100 : null) : a[m.k];
+const tmFmt = (v,m) => v===null ? '—' : m.den ? Math.round(v)+' %' : nf(v);
+function tmTrend(c, p, m){
+  const v = tmVal(c,m), w = tmVal(p,m);
+  if(v===null || w===null) return '<span class="tr">— pas de comparaison</span>';
+  const d = Math.round(v-w), u = m.den ? (Math.abs(d)>1 ? ' pts' : ' pt') : '';
+  return d===0 ? '<span class="tr">= stable</span>' : `<span class="tr ${d>0?'up':'down'}">${d>0?'↑ +':'↓ −'}${nf(Math.abs(d))}${u}</span>`;
+}
+async function tmLoad(){
+  const from = dAdd(today(), -59), rows = [];
+  const pr = await sb.from('profiles').select('id,name').eq('role','caller').order('name');
+  if(pr.error) return {error: pr.error.message};
+  for(let i=0;;i+=1000){
+    const r = await sb.from('daily_stats').select('user_id,day,calls,answered,meetings').gte('day', from).order('day').order('user_id').range(i, i+999);
+    if(r.error) return {error: r.error.message};
+    rows.push(...r.data); if(r.data.length < 1000) break;
+  }
+  return {callers: pr.data, rows: rows.filter(r => r.calls||r.answered||r.meetings)};
+}
+async function teamDraw(){
+  if(S.profile?.role !== 'admin') return;
+  const box = () => document.getElementById('team');
+  if(!S.team) S.team = tmLoad();
+  const D = await S.team, el = box(); if(!el) return;
+  if(D.error){ S.team = null; el.innerHTML = `<div class="panel"><p class="err">Statistiques indisponibles : ${esc(D.error)}</p></div>`; return; }
+  const evo = S.tv==='evo', p = evo && S.tp==='jour' ? '7' : S.tp, {cur, prev} = tmRanges(p);
+  const ids = new Set(D.callers.map(c=>c.id));
+  const inR = (r,[a,b]) => r.day>=a && r.day<=b;
+  const team = D.rows.filter(r => ids.has(r.user_id));
+  const of = (id, rg) => tmAgg(team.filter(r => (!id || r.user_id===id) && inR(r,rg)));
+  const span = ([a,b]) => a===b ? `le ${dShort(a)}` : `du ${dShort(a)} au ${dShort(b)}`;
+  const head = `<div class="sub" style="margin:0 0 14px">${[['vue','Vue d’ensemble'],['evo','Évolution']].map(([k,l])=>`<button class="${S.tv===k?'on':''}" data-tv="${k}">${l}</button>`).join('')}</div>
+    <div class="row">${[['jour','Aujourd’hui'],['7','7 jours'],['30','30 jours']].map(([k,l])=>`<button class="btn ${S.tp===k?'pri':''}" data-tp="${k}">${l}</button>`).join('')}</div>
+    <p class="mut" style="margin:12px 0 0;font-size:14px"><b style="color:#fff">${span(cur).replace(/^./,c=>c.toUpperCase())}</b>${cur[1]===today()?' (journée en cours)':''} · flèches comparées ${prev[0]===prev[1]?'au '+dShort(prev[0]):'à la période '+span(prev)}${evo&&S.tp==='jour'?' · l’évolution montre au minimum 7 jours':''}</p>`;
+  let body = '';
+  if(!D.callers.length) body = '<p class="mut">Aucun cold caller.</p>';
+  else if(!evo){
+    const line = (name, id, sub) => { const c = of(id,cur), q = of(id,prev);
+      return `<tr class="${id?'':'tot'}"><th scope="row">${esc(name)}<small>${sub(c,q)}</small></th>${TM.map(m=>`<td data-l="${m.l}"><b>${tmFmt(tmVal(c,m),m)}</b>${tmTrend(c,q,m)}${m.den && c.n && c[m.den]<30?'<span class="low">peu fiable</span>':''}</td>`).join('')}</tr>`; };
+    const sorted = [...D.callers].sort((a,b)=>{ const x = of(a.id,cur), y = of(b.id,cur); return y.meetings-x.meetings || y.answered-x.answered; });
+    const days = (c,q) => !c.n ? 'aucune saisie' : p==='jour' ? 'saisie faite' : `${c.n} jour${c.n>1?'s':''} saisi${c.n>1?'s':''} (avant : ${q.n})`;
+    body = `<table class="team"><thead><tr><th>Caller</th>${TM.map(m=>`<th>${m.l}</th>`).join('')}</tr></thead><tbody>${line('Équipe', null, ()=>D.callers.length+' caller'+(D.callers.length>1?'s':''))}${sorted.map(c=>line(c.name, c.id, days)).join('')}</tbody></table>
+      <p class="faint" style="font-size:13px;margin:14px 0 0">% décroché = décrochés ÷ tentés · % RDV = RDV ÷ décrochés · ↑↓ = écart avec la période précédente · peu fiable = moins de 30 cas.<br>Chiffres saisis par les callers.</p>`;
+  } else {
+    const m = TM.find(x=>x.k===S.tm) || TM[1];
+    const days = []; for(let k=cur[0]; k<=cur[1]; k=dAdd(k,1)) if(isWeekday(parse(k)) || team.some(r=>r.day===k)) days.push(k);
+    const cell = (id,k) => of(id,[k,k]);
+    const top = Math.max(m.goal||0, ...D.callers.flatMap(c => days.map(k => tmVal(cell(c.id,k),m) || 0)), m.den?10:1);
+    const max = m.den ? Math.ceil(top/10)*10 : top, few = days.length <= 10;
+    const chart = c => `<div class="evo"><div class="evohead"><b>${esc(c.name)}</b><span><b class="evov">${tmFmt(tmVal(of(c.id,cur),m),m)}</b> ${tmTrend(of(c.id,cur), of(c.id,prev), m)}</span></div>
+      <div class="chart ${few?'':'dense'}">${m.goal?`<div class="goal" style="bottom:${22+m.goal/max*110}px"></div>`:''}${days.map((k,i)=>{ const a = cell(c.id,k), v = tmVal(a,m), d = parse(k), low = m.den && v!==null && a[m.den]<30;
+        const tip = d.toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'})+' : '+(v===null?'aucune donnée':tmFmt(v,m));
+        return `<div class="col" title="${tip}">${few?`<em>${v===null?'—':m.den?Math.round(v)+'%':nf(v)}</em>`:''}<i class="${m.goal&&v>=m.goal?'ok':''} ${low?'low':''}" style="height:${v===null?0:Math.max(2,v/max*110)}px"></i><small class="${k===today()?'now':''}">${few?d.toLocaleDateString('fr-FR',{weekday:'short'}).replace('.','')+' '+d.getDate():(days.length-1-i)%5===0?dShort(k):''}</small></div>`; }).join('')}</div></div>`;
+    body = `<p style="margin:0 0 8px;font-weight:600">Que veux-tu suivre ?</p><div class="row">${TM.map(x=>`<button class="btn ${x.k===m.k?'pri':''}" data-tm="${x.k}">${x.l}</button>`).join('')}</div>
+      ${m.goal?`<p class="gold" style="margin:12px 0 0;font-size:13.5px">- - - Ligne jaune = objectif de ${m.goal} par jour</p>`:''}
+      ${D.callers.map(chart).join('')}
+      <p class="faint" style="font-size:13px;margin:12px 0 0">Une barre = un jour. ${m.goal?'Verte = objectif atteint. ':''}${m.den?'Barre pâle = moins de 30 cas (peu fiable). ':''}Vide = aucune donnée.${few?'':' Survole une barre pour voir le chiffre.'}</p>
+      <details class="ans" ${few?'open':''} style="margin-top:14px"><summary>Détail jour par jour · ${m.l}</summary><div style="overflow:auto"><table><tr><th>Jour</th>${D.callers.map(c=>`<th>${esc(c.name)}</th>`).join('')}<th>Équipe</th></tr>${[...days].reverse().map(k=>`<tr><td>${parse(k).toLocaleDateString('fr-FR',{weekday:'short',day:'2-digit',month:'2-digit'})}</td>${D.callers.map(c=>`<td>${tmFmt(tmVal(cell(c.id,k),m),m)}</td>`).join('')}<td class="gold">${tmFmt(tmVal(cell(null,k),m),m)}</td></tr>`).join('')}</table></div></details>`;
+  }
+  el.innerHTML = `<div class="panel" style="margin-top:0"><h2>Mon équipe</h2>${head}<div style="margin-top:18px">${body}</div></div>`;
+  el.querySelectorAll('[data-tv]').forEach(b => b.onclick = () => { S.tv = b.dataset.tv; teamDraw(); });
+  el.querySelectorAll('[data-tp]').forEach(b => b.onclick = () => { S.tp = b.dataset.tp; teamDraw(); });
+  el.querySelectorAll('[data-tm]').forEach(b => b.onclick = () => { S.tm = b.dataset.tm; teamDraw(); });
+}
+
 function vAccueil(){
+  const admin = S.profile?.role === 'admin';
   const st = streak();
   const [pf, pt] = periodRange(S.hp); const prow = Object.values(S.stats).filter(r=>r.day>=pf && r.day<=pt);
   const ans = prow.reduce((a,r)=>a+(r.answered||0),0), mt = prow.reduce((a,r)=>a+(r.meetings||0),0);
@@ -365,7 +470,8 @@ function vAccueil(){
   view().innerHTML = `
   <p class="date">${date.charAt(0).toUpperCase()+date.slice(1)}</p>
   <h1>${hello} ${esc(S.profile.name)}</h1>
-  <div class="acc"><div class="hero"><div class="l"><h3>Ta session d'appels</h3>
+  ${admin?'<div id="team"><div class="panel" style="margin-top:0">Chargement des statistiques…</div></div>':''}
+  <div class="acc" ${admin?'style="margin-top:30px"':''}><div class="hero"><div class="l"><h3>${admin?'Ma session d’appel':'Ta session d\'appels'}</h3>
     <div class="sub" style="margin:10px 0 4px">${[['jour',"Aujourd'hui"],['semaine','Cette semaine'],['mois','Ce mois-ci']].map(([k,l])=>`<button class="${S.hp===k?'on':''}" data-hp="${k}">${l}</button>`).join('')}</div>
     <div class="two"><div><div class="big"><b>${ans}</b><span>sur ${gA} décrochés ${W}</span></div>
     <div class="bar ${pct>=100?'ok':''}"><i style="width:${pct}%"></i></div>
@@ -375,7 +481,7 @@ function vAccueil(){
     <p class="faint" style="margin:10px 0 0;font-size:14px">${mpct>=100?'Objectif rendez-vous atteint. Bravo.':'Encore '+(gM-mt)+' rendez-vous pour atteindre ton objectif.'}</p></div></div></div>
     <button class="go" id="goStats">Saisir mes chiffres</button></div>
   </div><div class="tri">
-  <div class="panel"><h2>Ta formation</h2>
+  ${admin?'':`<div class="panel"><h2>Ta formation</h2>
     <div class="big" style="margin-top:10px"><b>${ld}</b><span>leçon${ld>1?'s':''} réalisée${ld>1?'s':''} · ${lleft===0?'formation terminée, bravo':lleft+' restante'+(lleft>1?'s':'')}</span></div>
     <div class="bar ${lleft===0&&S.lessons.length?'ok':''}"><i style="width:${S.lessons.length?Math.round(ld/S.lessons.length*100):0}%"></i></div>
     ${lnext?`<p class="faint" style="margin:10px 0 12px;font-size:14px">Prochaine : ${esc(lnext.title)}</p><button class="btn" id="goLesson" style="height:40px">Continuer la formation</button>`:''}</div>
@@ -384,7 +490,7 @@ function vAccueil(){
     else if(ti.el < 0) inner = `<p style="margin:10px 0 0">Ta période d'essai commence le <b>${parse(ti.start).toLocaleDateString('fr-FR')}</b>.</p>`;
     else if(ti.day > 30) inner = '<p style="margin:10px 0 0">Ta période d’essai de 30 jours est terminée.</p>';
     else inner = `<div class="big" style="margin-top:10px"><b>Jour ${ti.day}</b><span>sur 30 · ${ti.left===0?'dernier jour':'il reste '+ti.left+' jour'+(ti.left>1?'s':'')}</span></div><div class="bar"><i style="width:${Math.round(ti.day/30*100)}%"></i></div>`;
-    return `<div class="panel"><h2>Période d'essai</h2>${inner}</div>`; })()}
+    return `<div class="panel"><h2>Période d'essai</h2>${inner}</div>`; })()}`}
   <div class="panel"><h2>Rémunération</h2>
     <div class="pay"><div><h3>Base</h3><div class="amt"><span class="gold">50 000 Ar</span> <span class="eur">(10 €)</span></div><p class="faint">par rendez-vous pris</p></div>
     </div></div></div>
@@ -402,6 +508,7 @@ function vAccueil(){
   <div class="bar" style="margin:8px 0 4px"><i style="width:${S.items.length?dn/S.items.length*100:0}%"></i></div>
   ${roadDone && !S.showRoad ? `<div class="panel" style="margin-top:12px;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap"><span class="mut">✅ Roadmap terminée, bravo !</span><button class="btn" id="goRoad">Ouvrir ma roadmap</button></div>` : (roadDone ? `<button class="btn" id="hideRoad" style="margin:10px 0 0">Masquer ma roadmap</button>` : '') + (secs.map(s=>`<h3 class="secdate">${esc(s.k)}</h3><div class="todolist">${s.items.map(row).join('')}</div>`).join('') || '<p class="mut">Aucune étape pour le moment.</p>')}
   ${MEET_URL?`<div class="panel"><h2>Salle de motivation</h2><a class="btn" href="${esc(MEET_URL)}" target="_blank" rel="noopener">Rejoindre (caméra uniquement)</a></div>`:''}`;
+  if(admin) teamDraw();
   view().querySelectorAll('[data-v]').forEach(b => b.onclick = () => {
     const w = view().querySelector('[data-vw="'+b.dataset.v+'"]');
     if(w.firstChild){ w.innerHTML = ''; b.textContent = '▶ Regarder la vidéo'; return; }
