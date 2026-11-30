@@ -282,7 +282,7 @@ async function loadAll(){
   S.rdone = new Set((rd.data||[]).map(r=>r.replay_key));
   const c = ac.data?.value || {};
   REPLAYS = c.replays || []; TOOLS = c.tools || []; SCRIPTS = c.scripts || [];
-  RDV_VIDEO = c.rdv_video || ''; CALENDLY = c.calendly || '';
+  RDV_VIDEO = c.rdv_video || ''; CALENDLY = c.calendly || ''; TEAM_HIDDEN = c.team_hidden || [];
   FATHOM_URL = c.fathom_url || ''; FATHOM_CHAPTERS = c.fathom_chapters || [];
   FATHOM_EMBED = FATHOM_URL.includes('/share/') ? FATHOM_URL.replace('/share/', '/embed/') : '';
 }
@@ -379,6 +379,7 @@ const TM = [
   {k:'pd', l:'% décroché', num:'answered', den:'calls'},
   {k:'pr', l:'% RDV', num:'meetings', den:'answered'}
 ];
+let TEAM_HIDDEN = [];
 const dAdd = (k,n) => { const d = parse(k); d.setDate(d.getDate()+n); return ymd(d); };
 const dShort = k => parse(k).toLocaleDateString('fr-FR',{day:'2-digit',month:'2-digit'});
 function tmRanges(p){
@@ -404,7 +405,8 @@ async function tmLoad(){
     if(r.error) return {error: r.error.message};
     rows.push(...r.data); if(r.data.length < 1000) break;
   }
-  return {callers: pr.data, rows: rows.filter(r => r.calls||r.answered||r.meetings)};
+  // comptes à ne pas compter dans l'équipe (identifiants dans app_content, jamais dans le code)
+  return {callers: pr.data.filter(c => !TEAM_HIDDEN.includes(c.id)), rows: rows.filter(r => r.calls||r.answered||r.meetings)};
 }
 async function teamDraw(){
   if(S.profile?.role !== 'admin') return;
