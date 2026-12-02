@@ -145,6 +145,8 @@ iframe{width:100%;border:0;border-radius:14px;background:#000}
 .vmeta{background:var(--s1);border:1px solid var(--line2);border-radius:16px;padding:16px 18px;margin-bottom:16px}
 .fgrid>.panel:last-child{margin-top:0!important}}
 .tab .ic,.tab .sh{display:none}
+.asbar{position:sticky;top:54px;z-index:4;display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:wrap;padding:8px 16px;background:rgba(242,193,78,.16);border-bottom:1px solid rgba(242,193,78,.5);backdrop-filter:blur(10px);color:#ffe9a8;font-size:14px;font-weight:600}
+.asbar .btn{height:32px;padding:0 14px;font-size:13px}
 table.team th[scope=row]{color:#fff;font-size:15px;font-weight:700;text-transform:none;letter-spacing:0;border-top:1px solid var(--line);padding:13px 8px;vertical-align:top}
 table.team th small{display:block;color:var(--faint);font-weight:500;font-size:12px}
 table.team td{vertical-align:top}table.team td b{display:block;font-size:24px;line-height:1.2;letter-spacing:-.02em}
@@ -314,8 +316,13 @@ function streak(){
   return n;
 }
 
+/* « Voir comme un caller » : réservé aux admins, uniquement l'affichage (les droits en base ne changent pas) */
+const isAdmin = () => S.profile?.role === 'admin';
+const adminView = () => isAdmin() && !S.asCaller;
+function setAsCaller(on){ if(!isAdmin()) return; S.asCaller = !!on; S.tab = on ? 'accueil' : 'admin'; history.replaceState(null, '', '#' + S.tab); render(); window.scrollTo(0,0); }
+
 function render(){
-  const admin = S.profile?.role === 'admin';
+  const admin = adminView();
   const ic = d => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
   const tabs = [
     ['accueil','Aujourd\'hui','Accueil',ic('<path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/>')],
@@ -326,7 +333,8 @@ function render(){
   if(admin) tabs.push(['admin','Admin','Admin',ic('<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>')]);
   $app.innerHTML = `<header class="app"><div class="brand"><i></i>GLOW STUDIO</div>
   <nav class="tabs">${tabs.map(([k,l,s,i])=>`<button class="tab ${S.tab===k?'on':''}" data-t="${k}">${i}<span class="lg">${l}</span><span class="sh">${s}</span></button>`).join('')}</nav>
-  <span class="who">Salut ${esc(S.profile.name)}</span><button class="link" id="out">Déconnexion</button></header><main id="view"></main>`;
+  <span class="who">Salut ${esc(S.profile.name)}</span><button class="link" id="out">Déconnexion</button></header>${S.asCaller?'<div class="asbar"><span>👁 Tu vois la plateforme comme un caller (avec tes propres données).</span><button class="btn pri" id="backAdmin">Revenir à la vue admin</button></div>':''}<main id="view"></main>`;
+  const ba = document.getElementById('backAdmin'); if(ba) ba.onclick = () => setAsCaller(false);
   $app.querySelectorAll('.tab').forEach(b => b.onclick = () => { S.tab = b.dataset.t; history.replaceState(null, '', '#' + S.tab); render(); window.scrollTo(0,0); });
   document.getElementById('out').onclick = async () => { await sb.auth.signOut(); S.team = null; renderLogin(); };
   S.team = null; // statistiques d'équipe rechargées à chaque changement d'onglet
@@ -409,7 +417,7 @@ async function tmLoad(){
   return {callers: pr.data.filter(c => !TEAM_HIDDEN.includes(c.id)), rows: rows.filter(r => r.calls||r.answered||r.meetings)};
 }
 async function teamDraw(){
-  if(S.profile?.role !== 'admin') return;
+  if(!adminView()) return;
   const box = () => document.getElementById('team');
   if(!S.team) S.team = tmLoad();
   const D = await S.team, el = box(); if(!el) return;
@@ -455,7 +463,7 @@ async function teamDraw(){
 }
 
 function vAccueil(){
-  const admin = S.profile?.role === 'admin';
+  const admin = adminView();
   const st = streak();
   const [pf, pt] = periodRange(S.hp); const prow = Object.values(S.stats).filter(r=>r.day>=pf && r.day<=pt);
   const ans = prow.reduce((a,r)=>a+(r.answered||0),0), mt = prow.reduce((a,r)=>a+(r.meetings||0),0);
@@ -812,7 +820,7 @@ async function vProfil(){
 }
 
 async function vAdmin(){
-  if(S.profile?.role !== 'admin'){ S.tab = 'accueil'; return render(); }
+  if(!adminView()){ S.tab = 'accueil'; return render(); }
   view().innerHTML = '<h1>Admin</h1><div class="panel" style="margin-top:0">Chargement…</div>';
   const { data: links } = await sb.from('admin_links').select('*').order('position');
   const linksHtml = (links||[]).length ? `<div class="panel" style="margin-top:0"><h2>Accès rapides</h2><div class="grid" style="margin-top:6px">${links.map(l=>`<a class="btn" href="${esc(l.url)}" target="_blank" rel="noopener" style="justify-content:flex-start;height:auto;min-height:44px;padding:10px 14px;text-align:left;text-decoration:none">${esc(l.label)} ↗</a>`).join('')}</div></div>` : '';
@@ -836,11 +844,12 @@ async function vAdmin(){
     const td = mine.find(s=>s.day===t);
     return `<tr><td><div class="row" style="flex-wrap:nowrap"><span class="av" style="width:34px;height:34px;font-size:13px;border-radius:10px">${esc(initials(p.name))}</span>${esc(p.name)}</div></td><td>${td?td.answered:'-'}</td><td>${sum('calls')}</td><td>${sum('answered')}</td><td class="gold">${sum('meetings')}</td><td>${(cd.data||[]).filter(x=>x.user_id===p.id).length}/${S.items.length}</td><td>${(ld.data||[]).filter(x=>x.user_id===p.id).length}/${S.lessons.length}</td></tr>`;
   }).join('');
-  view().innerHTML = `<h1>Admin</h1>${linksHtml}<div class="panel" ${linksHtml?'':'style="margin-top:0"'}><h2>Cold callers · du ${parse(af).toLocaleDateString('fr-FR')} au ${parse(at).toLocaleDateString('fr-FR')}</h2>${pbar}<div style="overflow:auto"><table><tr><th>Nom</th><th>Décrochés auj.</th><th>Appels</th><th>Décrochés</th><th>RDV</th><th>Roadmap</th><th>Vidéos</th></tr>${rows ? `<tr style="font-weight:700"><td>Total</td><td>-</td><td>${sumAll('calls')}</td><td>${sumAll('answered')}</td><td class="gold">${sumAll('meetings')}</td><td>-</td><td>-</td></tr>`+rows : '<tr><td colspan=7>Aucun cold caller.</td></tr>'}</table></div>
+  view().innerHTML = `<h1>Admin</h1><div class="panel" style="margin:0 0 16px"><h2>Voir comme un caller</h2><p class="mut" style="margin:0 0 14px">Affiche la plateforme exactement comme tes cold callers la voient (accueil, formation, stats, profil). Un bandeau te permet de revenir ici.</p><button class="btn pri" id="asCaller">Passer à la vue caller</button></div>${linksHtml}<div class="panel" ${linksHtml?'':'style="margin-top:0"'}><h2>Cold callers · du ${parse(af).toLocaleDateString('fr-FR')} au ${parse(at).toLocaleDateString('fr-FR')}</h2>${pbar}<div style="overflow:auto"><table><tr><th>Nom</th><th>Décrochés auj.</th><th>Appels</th><th>Décrochés</th><th>RDV</th><th>Roadmap</th><th>Vidéos</th></tr>${rows ? `<tr style="font-weight:700"><td>Total</td><td>-</td><td>${sumAll('calls')}</td><td>${sumAll('answered')}</td><td class="gold">${sumAll('meetings')}</td><td>-</td><td>-</td></tr>`+rows : '<tr><td colspan=7>Aucun cold caller.</td></tr>'}</table></div>
   <p class="faint" style="font-size:13px;margin:16px 0 0">Ajout d'un cold caller : Supabase → Authentication → Add user (cocher « Auto confirm »).</p></div>
   <div class="panel"><h2>Périodes d'essai (30 jours)</h2><div style="overflow:auto"><table><tr><th>Nom</th><th>Début de l'essai</th><th>Avancement</th></tr>${(pr.data||[]).filter(p=>p.role==='caller').map(p=>{ const ti = trialInfo(p.trial_start); const txt = !ti ? '<span class="faint">À définir</span>' : ti.el<0 ? 'Commence le '+parse(ti.start).toLocaleDateString('fr-FR') : ti.day>30 ? 'Terminé' : 'Jour '+ti.day+' / 30'; return `<tr><td>${esc(p.name)}</td><td><input type="date" data-ts="${p.id}" value="${p.trial_start||''}" style="max-width:170px"></td><td data-tx="${p.id}">${txt}</td></tr>`; }).join('')||'<tr><td colspan=3 class="faint">Aucun cold caller.</td></tr>'}</table></div><p id="tsmsg" class="faint" style="font-size:13px;margin:12px 0 0">Choisis la date : elle s'enregistre toute seule.</p></div>
   <div class="panel"><h2>Historique des modifications</h2><div style="overflow:auto"><table><tr><th>Modifié le</th><th>Nom</th><th>Jour</th><th>Appels</th><th>Décrochés</th><th>RDV</th></tr>${(hs.data||[]).map(h=>`<tr><td>${new Date(h.changed_at).toLocaleString('fr-FR')}</td><td>${esc(nameOf(h.user_id))}</td><td>${parse(h.day).toLocaleDateString('fr-FR')}</td><td>${h.calls}</td><td>${h.answered}</td><td>${h.meetings}</td></tr>`).join('')||'<tr><td colspan=6 class="faint">Aucune modification.</td></tr>'}</table></div></div>
   <div class="panel"><h2>Profils des cold callers</h2>${(pr.data||[]).filter(p=>p.role==='caller').map(p=>{ const a=(pa.data||[]).find(x=>x.user_id===p.id); return `<details class="ans"><summary>${esc(p.name)} <span class="faint" style="font-weight:400">${a?'· rempli le '+new Date(a.updated_at).toLocaleDateString('fr-FR'):'· pas encore rempli'}</span></summary>${a?`<dl>${PFIELDS.map(([k,l])=>`<dt>${l}</dt><dd>${esc(a[k]||'—')}</dd>`).join('')}</dl>`:''}</details>`; }).join('') || '<p class="faint">Aucun cold caller.</p>'}</div>`;
+  document.getElementById('asCaller').onclick = () => setAsCaller(true);
   view().querySelectorAll('[data-ap]').forEach(b => b.onclick = () => { S.ap = { k:b.dataset.ap, from:af, to:at }; vAdmin(); });
   const apm = document.getElementById('apm'); if(apm) apm.onchange = () => { if(apm.value){ S.ap = { k:apm.value, from:'', to:'' }; vAdmin(); } };
   const apf = document.getElementById('apf'), apt = document.getElementById('apt');
