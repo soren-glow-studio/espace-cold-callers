@@ -145,6 +145,7 @@ iframe{width:100%;border:0;border-radius:14px;background:#000}
 .vmeta{background:var(--s1);border:1px solid var(--line2);border-radius:16px;padding:16px 18px;margin-bottom:16px}
 .fgrid>.panel:last-child{margin-top:0!important}}
 .tab .ic,.tab .sh{display:none}
+.vwait{aspect-ratio:16/9;display:grid;place-items:center;text-align:center;padding:20px;border:1px dashed var(--line3);border-radius:14px;background:#060912;color:var(--dim)}
 .asbar{position:sticky;top:54px;z-index:4;display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:wrap;padding:8px 16px;background:rgba(242,193,78,.16);border-bottom:1px solid rgba(242,193,78,.5);backdrop-filter:blur(10px);color:#ffe9a8;font-size:14px;font-weight:600}
 .asbar .btn{height:32px;padding:0 14px;font-size:13px}
 table.team th[scope=row]{color:#fff;font-size:15px;font-weight:700;text-transform:none;letter-spacing:0;border-top:1px solid var(--line);padding:13px 8px;vertical-align:top}
@@ -188,7 +189,7 @@ const SUPABASE_URL = 'https://zwaipemeyefkxigohyof.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_BA9ZVTPRd5fIUZUxFgQesw_LR3JoX9r';
 const MEET_URL = '';   // lien Google Meet fixe (optionnel)
 const GOAL = 50, GOAL_RDV = 5, STREAK_GOAL = 30;
-const BUNNY_LIB = '815282'; // bibliothèque Bunny Stream (lecture limitée à ce domaine)
+const VBUCKET = 'videos'; // vidéos dans Supabase Storage (privé : liens signés, comptes connectés uniquement)
 
 /* fond étoilé */
 (function(){
@@ -265,6 +266,16 @@ function renderLogin(msg=''){
   document.getElementById('pw').onkeydown = e => { if(e.key==='Enter') go(); };
 }
 
+/* Vidéos : fichier <identifiant>.mp4 dans le stockage privé ; l'identifiant est celui déjà enregistré en base */
+let VID = {};
+const videoIds = () => [...new Set([...(S.lessons||[]).map(l=>l.youtube_id), ...(S.items||[]).map(i=>i.video_id), RDV_VIDEO].filter(Boolean))];
+async function loadVideos(){
+  const ids = videoIds(); VID = {}; if(!ids.length) return;
+  const { data } = await sb.storage.from(VBUCKET).createSignedUrls(ids.map(i=>i+'.mp4'), 43200);
+  (data||[]).forEach(x => { if(x.signedUrl) VID[String(x.path).replace('.mp4','')] = x.signedUrl; });
+}
+const vplayer = (g, extra) => VID[g] ? `<video src="${esc(VID[g])}" controls playsinline preload="metadata" controlslist="nodownload" style="display:block;width:100%;aspect-ratio:16/9;background:#000;border-radius:14px;${extra||''}"></video>` : `<div class="vwait" style="${extra||''}">Vidéo en cours de transfert, elle revient très vite.</div>`;
+
 async function loadAll(){
   const uid = S.user.id;
   const [p, st, it, dn, ls, ld, rd, ac] = await Promise.all([
@@ -287,6 +298,7 @@ async function loadAll(){
   RDV_VIDEO = c.rdv_video || ''; CALENDLY = c.calendly || ''; TEAM_HIDDEN = c.team_hidden || [];
   FATHOM_URL = c.fathom_url || ''; FATHOM_CHAPTERS = c.fathom_chapters || [];
   FATHOM_EMBED = FATHOM_URL.includes('/share/') ? FATHOM_URL.replace('/share/', '/embed/') : '';
+  await loadVideos();
 }
 
 const wdays = (a,b) => { let n=0; for(let d=new Date(a); d<=b; d.setDate(d.getDate()+1)) if(isWeekday(d)) n++; return n; };
@@ -319,6 +331,19 @@ function streak(){
 /* « Voir comme un caller » : réservé aux admins, uniquement l'affichage (les droits en base ne changent pas) */
 const isAdmin = () => S.profile?.role === 'admin';
 const adminView = () => isAdmin() && !S.asCaller;
+async function vUpload(files){
+  const log = document.getElementById('upl'), list = [...files]; let ok = 0; const bad = [];
+  for(let i=0;i<list.length;i++){ const f = list[i];
+    if(!/^[0-9a-f-]{36}\.mp4$/i.test(f.name)){ bad.push(f.name+' (nom inattendu)'); continue; }
+    log.textContent = `Envoi ${i+1}/${list.length}… ne ferme pas la page.`;
+    const { error } = await sb.storage.from(VBUCKET).upload(f.name.toLowerCase(), f, { upsert:true, contentType:'video/mp4' });
+    if(error) bad.push(f.name+' : '+error.message); else ok++;
+  }
+  await loadVideos();
+  const manque = videoIds().filter(i=>!VID[i]).length;
+  log.textContent = `${ok} vidéo(s) envoyée(s). ${manque?manque+' encore manquante(s).':'✅ Toutes les vidéos sont en place.'}${bad.length?' Échecs : '+bad.join(' · '):''}`;
+}
+
 function setAsCaller(on){ if(!isAdmin()) return; S.asCaller = !!on; S.tab = on ? 'accueil' : 'admin'; history.replaceState(null, '', '#' + S.tab); render(); window.scrollTo(0,0); }
 
 function render(){
@@ -522,7 +547,7 @@ function vAccueil(){
   view().querySelectorAll('[data-v]').forEach(b => b.onclick = () => {
     const w = view().querySelector('[data-vw="'+b.dataset.v+'"]');
     if(w.firstChild){ w.innerHTML = ''; b.textContent = '▶ Regarder la vidéo'; return; }
-    w.innerHTML = `<iframe style="aspect-ratio:16/9" src="https://iframe.mediadelivery.net/embed/${BUNNY_LIB}/${b.dataset.v}?preload=true" allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe><p class="faint" style="font-size:13px;margin:8px 0 0">Astuce : la roue dentée du lecteur permet d’accélérer la vitesse.</p>`;
+    w.innerHTML = vplayer(b.dataset.v) + `<p class="faint" style="font-size:13px;margin:8px 0 0">Astuce : le menu ⋮ du lecteur permet d’accélérer la vitesse.</p>`;
     b.textContent = '✕ Fermer la vidéo';
   });
   view().querySelectorAll('[data-hp]').forEach(b => b.onclick = () => { S.hp = b.dataset.hp; vAccueil(); });
@@ -683,7 +708,7 @@ const rdvBlock = () => `<div class="panel" style="margin-top:12px"><h2 style="ma
   <img src="fuseau-horaire.png" alt="Fuseau horaire Calendly : Central European Time" style="display:block;max-width:300px;width:100%;border-radius:12px;border:1px solid var(--line2);margin:0 0 16px">
   <a class="btn" href="${CALENDLY}" target="_blank" rel="noopener" style="height:42px">Ouvrir le Calendly ↗</a>
   <p class="faint" style="margin:10px 0 0;font-size:14px;word-break:break-all">Lien : <a href="${CALENDLY}" target="_blank" rel="noopener" style="color:#fff">${CALENDLY}</a></p>
-  <iframe style="aspect-ratio:16/9;margin-top:16px" src="https://iframe.mediadelivery.net/embed/${BUNNY_LIB}/${RDV_VIDEO}?preload=true&autoplay=false" allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>`;
+  ${vplayer(RDV_VIDEO,'margin-top:16px')}</div>`;
 let FATHOM_URL = '', FATHOM_EMBED = '', FATHOM_CHAPTERS = [];
 const fmtT = t => { const h = Math.floor(t/3600), m = Math.floor(t%3600/60), sec = t%60; return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(sec).padStart(2,'0'); };
 const fathomChapters = () => `<div id="fp0" hidden style="margin:0 0 14px"><h3 style="margin:0 0 6px;font-size:15px">Chapitres du live</h3><div class="todolist">${FATHOM_CHAPTERS.map(([t,l])=>`<a class="chkrow" href="${esc(FATHOM_URL)}?timestamp=${t}" target="_blank" rel="noopener" style="text-decoration:none;padding:9px 4px;font-size:15px"><span class="gold" style="min-width:52px;font-variant-numeric:tabular-nums;font-weight:600">${fmtT(t)}</span><span class="lbl">${esc(l)}</span></a>`).join('')}</div></div>`;
@@ -783,7 +808,7 @@ function vFormation(){
   const dn = S.lessons.filter(l=>S.ldone.has(l.id)).length;
   view().innerHTML = `${fsBar()}<h1>Formation</h1><p class="mut" style="margin:-12px 0 22px">${dn} / ${S.lessons.length} vidéos vues</p>
     <div class="fgrid">
-    ${sp ? `<div class="fleft">${S.openLesson==='final' ? finalMod() : toolbox()}<label class="row" style="color:#fff;font-size:15px;margin:18px 0 0;gap:10px"><input type="checkbox" ${S.rdone.has('module:'+S.openLesson)?'checked':''} onchange="modSeen('${S.openLesson}',this.checked)">J'ai vu cette vidéo</label></div>` : `<div class="panel" style="margin:0"><div class="vstick"><iframe style="aspect-ratio:16/9" src="${cur.youtube_id.length > 15 ? 'https://iframe.mediadelivery.net/embed/'+BUNNY_LIB+'/'+esc(cur.youtube_id)+'?preload=true&autoplay=false' : 'https://www.youtube-nocookie.com/embed/'+esc(cur.youtube_id)+'?rel=0&modestbranding=1'}" allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>
+    ${sp ? `<div class="fleft">${S.openLesson==='final' ? finalMod() : toolbox()}<label class="row" style="color:#fff;font-size:15px;margin:18px 0 0;gap:10px"><input type="checkbox" ${S.rdone.has('module:'+S.openLesson)?'checked':''} onchange="modSeen('${S.openLesson}',this.checked)">J'ai vu cette vidéo</label></div>` : `<div class="panel" style="margin:0"><div class="vstick">${cur.youtube_id.length > 15 ? vplayer(cur.youtube_id) : `<iframe style="aspect-ratio:16/9" src="https://www.youtube-nocookie.com/embed/${esc(cur.youtube_id)}?rel=0&modestbranding=1" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>`}</div>
     <div class="vmeta"><p class="faint" style="margin:16px 0 2px;font-size:13px;text-transform:uppercase;letter-spacing:.08em">Module ${String(S.lessons.indexOf(cur)).padStart(2,'0')}</p><h2 style="margin:0 0 10px">${esc(cur.title)}</h2>
     ${cur.description?`<p class="mut" style="margin:0 0 14px;line-height:1.55">${linkify(cur.description)}</p>`:''}
     <label class="row" style="color:#fff;font-size:15px;margin:0;gap:10px"><input type="checkbox" id="seen" ${S.ldone.has(cur.id)?'checked':''}>J'ai vu cette vidéo</label></div></div>`}
@@ -844,12 +869,13 @@ async function vAdmin(){
     const td = mine.find(s=>s.day===t);
     return `<tr><td><div class="row" style="flex-wrap:nowrap"><span class="av" style="width:34px;height:34px;font-size:13px;border-radius:10px">${esc(initials(p.name))}</span>${esc(p.name)}</div></td><td>${td?td.answered:'-'}</td><td>${sum('calls')}</td><td>${sum('answered')}</td><td class="gold">${sum('meetings')}</td><td>${(cd.data||[]).filter(x=>x.user_id===p.id).length}/${S.items.length}</td><td>${(ld.data||[]).filter(x=>x.user_id===p.id).length}/${S.lessons.length}</td></tr>`;
   }).join('');
-  view().innerHTML = `<h1>Admin</h1><div class="panel" style="margin:0 0 16px"><h2>Voir comme un caller</h2><p class="mut" style="margin:0 0 14px">Affiche la plateforme exactement comme tes cold callers la voient (accueil, formation, stats, profil). Un bandeau te permet de revenir ici.</p><button class="btn pri" id="asCaller">Passer à la vue caller</button></div>${linksHtml}<div class="panel" ${linksHtml?'':'style="margin-top:0"'}><h2>Cold callers · du ${parse(af).toLocaleDateString('fr-FR')} au ${parse(at).toLocaleDateString('fr-FR')}</h2>${pbar}<div style="overflow:auto"><table><tr><th>Nom</th><th>Décrochés auj.</th><th>Appels</th><th>Décrochés</th><th>RDV</th><th>Roadmap</th><th>Vidéos</th></tr>${rows ? `<tr style="font-weight:700"><td>Total</td><td>-</td><td>${sumAll('calls')}</td><td>${sumAll('answered')}</td><td class="gold">${sumAll('meetings')}</td><td>-</td><td>-</td></tr>`+rows : '<tr><td colspan=7>Aucun cold caller.</td></tr>'}</table></div>
+  view().innerHTML = `<h1>Admin</h1><div class="panel" style="margin:0 0 16px"><h2>Voir comme un caller</h2><p class="mut" style="margin:0 0 14px">Affiche la plateforme exactement comme tes cold callers la voient (accueil, formation, stats, profil). Un bandeau te permet de revenir ici.</p><button class="btn pri" id="asCaller">Passer à la vue caller</button></div><div class="panel" style="margin:0 0 16px"><h2>Vidéos</h2><p class="mut" style="margin:0 0 14px">${videoIds().filter(i=>VID[i]).length} / ${videoIds().length} en place. Sélectionne tous les fichiers .mp4 préparés, en une fois.</p><label class="btn" style="display:inline-flex;margin:0;color:#fff">Envoyer des vidéos<input type="file" id="upf" accept="video/mp4" multiple style="display:none"></label><p class="faint" id="upl" style="margin:10px 0 0;font-size:14px"></p></div>${linksHtml}<div class="panel" ${linksHtml?'':'style="margin-top:0"'}><h2>Cold callers · du ${parse(af).toLocaleDateString('fr-FR')} au ${parse(at).toLocaleDateString('fr-FR')}</h2>${pbar}<div style="overflow:auto"><table><tr><th>Nom</th><th>Décrochés auj.</th><th>Appels</th><th>Décrochés</th><th>RDV</th><th>Roadmap</th><th>Vidéos</th></tr>${rows ? `<tr style="font-weight:700"><td>Total</td><td>-</td><td>${sumAll('calls')}</td><td>${sumAll('answered')}</td><td class="gold">${sumAll('meetings')}</td><td>-</td><td>-</td></tr>`+rows : '<tr><td colspan=7>Aucun cold caller.</td></tr>'}</table></div>
   <p class="faint" style="font-size:13px;margin:16px 0 0">Ajout d'un cold caller : Supabase → Authentication → Add user (cocher « Auto confirm »).</p></div>
   <div class="panel"><h2>Périodes d'essai (30 jours)</h2><div style="overflow:auto"><table><tr><th>Nom</th><th>Début de l'essai</th><th>Avancement</th></tr>${(pr.data||[]).filter(p=>p.role==='caller').map(p=>{ const ti = trialInfo(p.trial_start); const txt = !ti ? '<span class="faint">À définir</span>' : ti.el<0 ? 'Commence le '+parse(ti.start).toLocaleDateString('fr-FR') : ti.day>30 ? 'Terminé' : 'Jour '+ti.day+' / 30'; return `<tr><td>${esc(p.name)}</td><td><input type="date" data-ts="${p.id}" value="${p.trial_start||''}" style="max-width:170px"></td><td data-tx="${p.id}">${txt}</td></tr>`; }).join('')||'<tr><td colspan=3 class="faint">Aucun cold caller.</td></tr>'}</table></div><p id="tsmsg" class="faint" style="font-size:13px;margin:12px 0 0">Choisis la date : elle s'enregistre toute seule.</p></div>
   <div class="panel"><h2>Historique des modifications</h2><div style="overflow:auto"><table><tr><th>Modifié le</th><th>Nom</th><th>Jour</th><th>Appels</th><th>Décrochés</th><th>RDV</th></tr>${(hs.data||[]).map(h=>`<tr><td>${new Date(h.changed_at).toLocaleString('fr-FR')}</td><td>${esc(nameOf(h.user_id))}</td><td>${parse(h.day).toLocaleDateString('fr-FR')}</td><td>${h.calls}</td><td>${h.answered}</td><td>${h.meetings}</td></tr>`).join('')||'<tr><td colspan=6 class="faint">Aucune modification.</td></tr>'}</table></div></div>
   <div class="panel"><h2>Profils des cold callers</h2>${(pr.data||[]).filter(p=>p.role==='caller').map(p=>{ const a=(pa.data||[]).find(x=>x.user_id===p.id); return `<details class="ans"><summary>${esc(p.name)} <span class="faint" style="font-weight:400">${a?'· rempli le '+new Date(a.updated_at).toLocaleDateString('fr-FR'):'· pas encore rempli'}</span></summary>${a?`<dl>${PFIELDS.map(([k,l])=>`<dt>${l}</dt><dd>${esc(a[k]||'—')}</dd>`).join('')}</dl>`:''}</details>`; }).join('') || '<p class="faint">Aucun cold caller.</p>'}</div>`;
   document.getElementById('asCaller').onclick = () => setAsCaller(true);
+  document.getElementById('upf').onchange = e => vUpload(e.target.files);
   view().querySelectorAll('[data-ap]').forEach(b => b.onclick = () => { S.ap = { k:b.dataset.ap, from:af, to:at }; vAdmin(); });
   const apm = document.getElementById('apm'); if(apm) apm.onchange = () => { if(apm.value){ S.ap = { k:apm.value, from:'', to:'' }; vAdmin(); } };
   const apf = document.getElementById('apf'), apt = document.getElementById('apt');
