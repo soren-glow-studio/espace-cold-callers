@@ -3,8 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Glow Studio</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0e1a'/%3E%3Cpath d='M32 9l5.6 15.4L53 30l-15.4 5.6L32 51l-5.6-15.4L11 30l15.4-5.6z' fill='%23f2c14e'/%3E%3C/svg%3E">
+<title>Dashboard Cold Call Glow Studio</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="alternate icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="favicon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap">
@@ -26,8 +28,8 @@ body{margin:0;min-height:100vh;color:#fff;font:15px/1.55 var(--ui);-webkit-font-
 #skyGlow{position:fixed;z-index:-1;pointer-events:none;width:560px;height:560px;border-radius:50%;left:50%;top:30%;transform:translate(-50%,-50%);background:radial-gradient(closest-side,rgba(130,165,255,.09),rgba(130,165,255,.03) 45%,transparent)}
 .grain{position:fixed;inset:0;z-index:1;pointer-events:none;opacity:.025;mix-blend-mode:overlay;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
 header.app{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:18px;padding:0 28px;height:54px;border-bottom:1px solid var(--line);background:rgba(6,9,18,.62);backdrop-filter:blur(16px)}
-.brand{font:600 12px var(--mono);letter-spacing:.34em;color:var(--plat);white-space:nowrap}
-.brand i{display:inline-block;width:8px;height:8px;margin-right:10px;border-radius:50%;background:var(--star);box-shadow:0 0 14px var(--star)}
+.brand{display:flex;align-items:center;font:600 11px/1.5 var(--mono);letter-spacing:.18em;color:var(--plat)}
+.brand i{flex:none;width:28px;height:28px;margin-right:10px;border-radius:6px;background:url(favicon.svg) center/cover}
 nav.tabs{display:flex;gap:2px;margin-left:24px;flex:1}
 .tab{position:relative;background:none;border:0;color:#aeb6c6;font:600 14.5px var(--ui);padding:0 14px;height:54px;cursor:pointer;transition:color var(--t)}
 .tab:hover{color:#fff}
@@ -128,7 +130,7 @@ tr.me td:first-child{box-shadow:inset 3px 0 0 var(--star)}
 iframe{width:100%;border:0;border-radius:14px;background:#000}
 .err{color:var(--bad);margin-top:10px;font-size:14px}
 .auth{max-width:400px;margin:13vh auto 0;padding:34px 32px}
-.auth .brand{text-align:center;margin-bottom:22px}
+.auth .brand{justify-content:center;text-align:left;margin-bottom:22px}
 .acc .hero{padding:20px 24px;gap:18px;align-items:center}.acc .hero .big b{font-size:44px}.acc .hero .bar{margin-top:10px}.acc .hero .go{height:46px}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:28px}.two p{font-size:13px!important;margin:8px 0 0!important}
 .tri{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin-top:14px}.tri>.panel{margin-top:0;padding:16px 20px}
@@ -227,7 +229,7 @@ async function init(){
 }
 
 function renderSetPassword(msg=''){
-  $app.innerHTML = `<main><div class="panel auth"><div class="brand"><i></i>GLOW STUDIO</div>
+  $app.innerHTML = `<main><div class="panel auth"><div class="brand"><i></i><span>DASHBOARD COLD CALL<br>GLOW STUDIO</span></div>
   <h2 style="text-align:center;margin-bottom:6px">Choisis ton mot de passe</h2>
   <p class="mut" style="text-align:center;margin:0 0 20px;font-size:14px">${esc(S.user.email||'')}</p>
   <label>Nouveau mot de passe (8 caractères minimum)</label><input id="np" type="password" autocomplete="new-password">
@@ -245,7 +247,7 @@ function renderSetPassword(msg=''){
 }
 
 function renderLogin(msg=''){
-  $app.innerHTML = `<main><div class="panel auth"><div class="brand"><i></i>GLOW STUDIO</div>
+  $app.innerHTML = `<main><div class="panel auth"><div class="brand"><i></i><span>DASHBOARD COLD CALL<br>GLOW STUDIO</span></div>
   <h2 style="text-align:center;margin-bottom:20px">Connexion</h2>
   <label>E-mail</label><input id="em" type="email" autocomplete="username">
   <div style="height:14px"></div><label>Mot de passe</label><input id="pw" type="password" autocomplete="current-password">
@@ -356,7 +358,7 @@ function render(){
     ['profil','Mon profil','Profil',ic('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/>')]
   ];
   if(admin) tabs.push(['admin','Admin','Admin',ic('<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>')]);
-  $app.innerHTML = `<header class="app"><div class="brand"><i></i>GLOW STUDIO</div>
+  $app.innerHTML = `<header class="app"><div class="brand"><i></i><span>DASHBOARD COLD CALL<br>GLOW STUDIO</span></div>
   <nav class="tabs">${tabs.map(([k,l,s,i])=>`<button class="tab ${S.tab===k?'on':''}" data-t="${k}">${i}<span class="lg">${l}</span><span class="sh">${s}</span></button>`).join('')}</nav>
   <span class="who">Salut ${esc(S.profile.name)}</span><button class="link" id="out">Déconnexion</button></header>${S.asCaller?'<div class="asbar"><span>👁 Tu vois la plateforme comme un caller (avec tes propres données).</span><button class="btn pri" id="backAdmin">Revenir à la vue admin</button></div>':''}<main id="view"></main>`;
   const ba = document.getElementById('backAdmin'); if(ba) ba.onclick = () => setAsCaller(false);
