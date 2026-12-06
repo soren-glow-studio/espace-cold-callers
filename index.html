@@ -270,7 +270,7 @@ function renderLogin(msg=''){
 
 /* Vidéos : fichier <identifiant>.mp4 dans le stockage privé ; l'identifiant est celui déjà enregistré en base */
 let VID = {};
-const videoIds = () => [...new Set([...(S.lessons||[]).map(l=>l.youtube_id), ...(S.items||[]).map(i=>i.video_id), RDV_VIDEO].filter(Boolean))];
+const videoIds = () => [...new Set([...(S.lessons||[]).map(l=>l.youtube_id), ...(S.items||[]).map(i=>i.video_id), RDV_VIDEO, ...REPLAYS.flatMap(r=>(r.vids||[]).map(v=>v.id))].filter(Boolean))];
 async function loadVideos(){
   const ids = videoIds(); VID = {}; if(!ids.length) return;
   const { data } = await sb.storage.from(VBUCKET).createSignedUrls(ids.map(i=>i+'.mp4'), 43200);
@@ -280,7 +280,7 @@ const vplayer = (g, extra) => VID[g] ? `<video src="${esc(VID[g])}" controls pla
 
 async function loadAll(){
   const uid = S.user.id;
-  const [p, st, it, dn, ls, ld, rd, ac] = await Promise.all([
+  const [p, st, it, dn, ls, ld, rd, ac, pc] = await Promise.all([
     sb.from('profiles').select('*').eq('id', uid).single(),
     sb.from('daily_stats').select('*').eq('user_id', uid),
     sb.from('checklist_items').select('*').order('position'),
@@ -288,7 +288,8 @@ async function loadAll(){
     sb.from('lessons').select('*').order('position'),
     sb.from('lessons_done').select('lesson_id').eq('user_id', uid),
     sb.from('replays_done').select('replay_key').eq('user_id', uid),
-    sb.from('app_content').select('value').eq('key', 'private').maybeSingle()
+    sb.from('app_content').select('value').eq('key', 'private').maybeSingle(),
+    sb.from('app_content').select('value').eq('key', 'perso:' + uid).maybeSingle()
   ]);
   S.profile = p.data;
   S.stats = {}; (st.data||[]).forEach(r => S.stats[r.day] = r);
@@ -296,7 +297,7 @@ async function loadAll(){
   S.lessons = ls.data||[]; S.ldone = new Set((ld.data||[]).map(r=>r.lesson_id));
   S.rdone = new Set((rd.data||[]).map(r=>r.replay_key));
   const c = ac.data?.value || {};
-  REPLAYS = c.replays || []; TOOLS = c.tools || []; SCRIPTS = c.scripts || [];
+  REPLAYS = [...(c.replays || []), ...(pc.data?.value?.replays || [])]; TOOLS = c.tools || []; SCRIPTS = c.scripts || [];
   RDV_VIDEO = c.rdv_video || ''; CALENDLY = c.calendly || ''; TEAM_HIDDEN = c.team_hidden || [];
   FATHOM_URL = c.fathom_url || ''; FATHOM_CHAPTERS = c.fathom_chapters || [];
   FATHOM_EMBED = FATHOM_URL.includes('/share/') ? FATHOM_URL.replace('/share/', '/embed/') : '';
@@ -373,20 +374,20 @@ const fvid = (src, extra) => `<iframe src="${esc(src)}" allow="fullscreen" allow
 const lazyVid = (src, extra) => `<div role="button" tabindex="0" data-src="${esc(src)}" onclick="this.replaceWith(Object.assign(document.createElement('iframe'),{src:this.dataset.src,allow:'fullscreen',allowFullscreen:true,style:'aspect-ratio:16/9;width:100%;border:0;border-radius:12px'}))" style="aspect-ratio:16/9;display:grid;place-items:center;background:#060912;border:1px solid var(--line2);border-radius:12px;cursor:pointer;${extra||''}"><span class="btn" style="pointer-events:none">▶ Lancer la vidéo</span></div>`;
 // Contenus privés : chargés depuis la table app_content (comptes connectés uniquement). Ne rien écrire en dur ici.
 let REPLAYS = [];
-const repKey = r => r.url.split('/').pop();
+const repKey = r => r.key || r.url.split('/').pop();
 const REP_CATS = [['live','Lives hebdomadaires'],['jour','Appels journaliers']];
 function repInner(){
   const cat = S.repCat || 'jour', list = REPLAYS.map((r,i)=>({r,i})).filter(x=>x.r.cat===cat);
   const tabs = `<div class="sub" style="margin:0 0 14px">${REP_CATS.map(([k,l])=>`<button class="${cat===k?'on':''}" onclick="S.repCat='${k}';S.openRep=null;document.getElementById('repbox').innerHTML=repInner()">${l}</button>`).join('')}</div>`;
   if(!list.length) return tabs + `<div class="panel" style="margin:0"><p class="mut" style="margin:0">Aucune rediffusion dans cette catégorie pour le moment.</p></div>`;
-  const cur = list.find(x=>x.i===S.openRep) || list[list.length-1], r = cur.r, emb = r.url.replace('/share/','/embed/'), seen = S.rdone.has(repKey(r));
+  const cur = list.find(x=>x.i===S.openRep) || list[list.length-1], r = cur.r, emb = (r.url||'').replace('/share/','/embed/'), seen = S.rdone.has(repKey(r));
   return tabs + `<div class="fgrid">
-    <div class="panel" style="margin:0"><div class="vstick"><iframe style="aspect-ratio:16/9" src="${esc(emb)}" allow="fullscreen" allowfullscreen></iframe></div>
+    <div class="panel" style="margin:0">${r.vids ? r.vids.map((v,n)=>`<h3 style="margin:${n?'22px':'0'} 0 8px;font-size:16px">${esc(v.title)}</h3>${vplayer(v.id)}`).join('') : `<div class="vstick"><iframe style="aspect-ratio:16/9" src="${esc(emb)}" allow="fullscreen" allowfullscreen></iframe></div>`}
     <div class="vmeta"><p class="faint" style="margin:16px 0 2px;font-size:13px;text-transform:uppercase;letter-spacing:.08em">${esc(r.date)} · ${esc(r.type)}</p><h2 style="margin:0 0 10px">${esc(r.title)}</h2>
     <p class="mut" style="margin:0 0 14px;line-height:1.55">${esc(r.desc)}</p>
-    <div style="display:flex;gap:10px;flex-wrap:wrap"><a class="btn" href="${esc(r.url)}" target="_blank" rel="noopener">Ouvrir sur Fathom ↗</a><button class="btn" onclick="var d=document.getElementById('rpl');d.hidden=!d.hidden;this.textContent=d.hidden?'☰ Voir le plan':'✕ Masquer le plan'">☰ Voir le plan</button>${r.axes?`<button class="btn" style="border-color:var(--gold,#d4b36a)" onclick="var d=document.getElementById('rax');d.hidden=!d.hidden;this.textContent=d.hidden?'★ Voir les axes d\u2019amélioration':'✕ Masquer les axes d\u2019amélioration'">★ Voir les axes d’amélioration</button>`:''}</div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap">${r.vids?'':`<a class="btn" href="${esc(r.url)}" target="_blank" rel="noopener">Ouvrir sur Fathom ↗</a><button class="btn" onclick="var d=document.getElementById('rpl');d.hidden=!d.hidden;this.textContent=d.hidden?'☰ Voir le plan':'✕ Masquer le plan'">☰ Voir le plan</button>`}${r.axes?`<button class="btn" style="border-color:var(--gold,#d4b36a)" onclick="var d=document.getElementById('rax');d.hidden=!d.hidden;this.textContent=d.hidden?'★ Voir les axes d\u2019amélioration':'✕ Masquer les axes d\u2019amélioration'">★ Voir les axes d’amélioration</button>`:''}</div>
     ${r.axes?`<div id="rax" hidden style="margin-top:14px">${r.axes.map(([h,li])=>`<h3 class="gold" style="margin:14px 0 6px;font-size:16px">${esc(h)}</h3><ul style="margin:0;padding-left:20px;line-height:1.6">${li.map(x=>`<li style="margin:0 0 6px">${esc(x)}</li>`).join('')}</ul>`).join('')}</div>`:''}
-    <div id="rpl" hidden style="margin-top:14px"><div class="todolist">${r.ch.map(([t,l])=>`<a class="chkrow" href="${esc(r.url)}?timestamp=${t}" target="_blank" rel="noopener" style="text-decoration:none;padding:9px 4px;font-size:15px"><span class="gold" style="min-width:52px;font-variant-numeric:tabular-nums;font-weight:600">${fmtT(t)}</span><span class="lbl">${esc(l)}</span></a>`).join('')}</div></div>
+    <div id="rpl" hidden style="margin-top:14px"><div class="todolist">${(r.ch||[]).map(([t,l])=>`<a class="chkrow" href="${esc(r.url)}?timestamp=${t}" target="_blank" rel="noopener" style="text-decoration:none;padding:9px 4px;font-size:15px"><span class="gold" style="min-width:52px;font-variant-numeric:tabular-nums;font-weight:600">${fmtT(t)}</span><span class="lbl">${esc(l)}</span></a>`).join('')}</div></div>
     <label class="row" style="color:#fff;font-size:15px;margin:16px 0 0;gap:10px"><input type="checkbox" ${seen?'checked':''} onchange="repSeen(${cur.i},this.checked)">J'ai vu cette vidéo</label></div></div>
     <div class="panel" style="margin:0;padding:14px 18px"><h2 style="margin:0 0 4px">Sommaire des rediffusions</h2>${list.map((x,n)=>`<div class="todo" style="padding:12px 0"><span class="dot" style="${S.rdone.has(repKey(x.r))?'background:var(--ok)':''}"></span><span class="rk" style="min-width:22px">${String(n+1).padStart(2,'0')}</span><a href="#" onclick="S.openRep=${x.i};document.getElementById('repbox').innerHTML=repInner();return false" style="color:${x.i===cur.i?'#fff':'var(--dim)'};text-decoration:none;font-weight:${x.i===cur.i?700:500};flex:1">${esc(x.r.title)}<span class="faint" style="display:block;font-size:12.5px;font-weight:400">${esc(x.r.date)}</span></a></div>`).join('')}</div></div>`;
 }
@@ -765,10 +766,10 @@ function fsResults(q){
   const reps = []; let nrep = 0;
   REPLAYS.map((r,i)=>({r,i})).reverse().forEach(({r,i}) => {
     const rows = [];
-    r.ch.forEach(([t,l]) => { if(fsHit(l,terms)) rows.push(fsRow(fmtT(t), fsMark(l,terms), `fsRep(${i},'rpl')`, r.url+'?timestamp='+t)); });
+    (r.ch||[]).forEach(([t,l]) => { if(fsHit(l,terms)) rows.push(fsRow(fmtT(t), fsMark(l,terms), `fsRep(${i},'rpl')`, r.url+'?timestamp='+t)); });
     (r.axes||[]).forEach(([h,li]) => li.forEach(x => { if(fsHit(h+' '+x,terms)) rows.push(fsRow('Conseil', `<span class="mut">${fsMark(h,terms)} : </span>${fsMark(x,terms)}`, `fsRep(${i},'rax')`)); }));
     const head = fsHit(r.title+' '+r.desc, terms);
-    const sp = fsSpoken(r.url, terms, `fsRep(${i})`);
+    const sp = r.url ? fsSpoken(r.url, terms, `fsRep(${i})`) : {n:0, html:''};
     if(!rows.length && !head && !sp.n) return;
     nrep += (rows.length + sp.n) || 1;
     reps.push(`<div style="margin:10px 0 0;padding:10px 14px 4px;border:1px solid var(--line2);border-radius:12px"><a href="#" onclick="fsRep(${i});return false" style="color:#fff;text-decoration:none;font-weight:700">${fsMark(r.title,terms)}</a><span class="faint" style="display:block;font-size:12.5px">${esc(r.date)} · ${esc(r.type)}</span>${head?`<p class="mut" style="margin:6px 0;font-size:13.5px">${fsMark(r.desc,terms)}</p>`:''}${rows.join('')}${sp.html}</div>`);
