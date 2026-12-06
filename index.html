@@ -297,11 +297,11 @@ async function loadAll(){
   S.lessons = ls.data||[]; S.ldone = new Set((ld.data||[]).map(r=>r.lesson_id));
   S.rdone = new Set((rd.data||[]).map(r=>r.replay_key));
   const c = ac.data?.value || {};
-  REPLAYS = [...(c.replays || []), ...(pc.data?.value?.replays || [])]; DOCS = c.docs || []; TOOLS = c.tools || []; SCRIPTS = c.scripts || [];
+  REPLAYS = [...(c.replays || []), ...(pc.data?.value?.replays || [])]; DOCS = c.docs || []; EXAMPLES = c.examples || []; TOOLS = c.tools || []; SCRIPTS = c.scripts || [];
   RDV_VIDEO = c.rdv_video || ''; CALENDLY = c.calendly || ''; TEAM_HIDDEN = c.team_hidden || [];
   FATHOM_URL = c.fathom_url || ''; FATHOM_CHAPTERS = c.fathom_chapters || [];
   FATHOM_EMBED = FATHOM_URL.includes('/share/') ? FATHOM_URL.replace('/share/', '/embed/') : '';
-  await loadVideos();
+  await loadVideos(); await loadAudios();
 }
 
 const wdays = (a,b) => { let n=0; for(let d=new Date(a); d<=b; d.setDate(d.getDate()+1)) if(isWeekday(d)) n++; return n; };
@@ -705,6 +705,18 @@ async function vClassement(box){
 
 let TOOLS = [];
 let SCRIPTS = [];
+let EXAMPLES = []; // exemples d'appels : [{title, steps[], path, dur}] (audios MP3 dans le bucket docs)
+let AUD = {};
+async function loadAudios(){
+  AUD = {}; if(!EXAMPLES.length) return;
+  const { data } = await sb.storage.from('docs').createSignedUrls(EXAMPLES.map(e=>e.path), 43200);
+  (data||[]).forEach(x => { if(x.signedUrl) AUD[x.path] = x.signedUrl; });
+}
+const callsMod = () => `<div class="sec" style="margin-top:40px"><h2>Module ${String(S.lessons.length+1).padStart(2,'0')} · Exemples d’appels</h2></div>
+  ${EXAMPLES.map((e,n)=>`<div class="panel" style="margin-top:12px"><span class="faint" style="font-size:13px">Exemple ${n+1}${e.dur?` · ${Math.round(e.dur/60)} min`:''}</span><b style="font-size:18px;margin:4px 0 12px;display:block">${esc(e.title)}</b>
+  <ol class="mut" style="margin:0 0 16px;padding-left:22px;line-height:1.7">${(e.steps||[]).map(x=>`<li>${esc(x)}</li>`).join('')}</ol>
+  ${AUD[e.path] ? `<audio controls preload="metadata" controlslist="nodownload" src="${esc(AUD[e.path])}" style="width:100%"></audio>` : `<div class="vwait" style="aspect-ratio:auto;padding:16px">Audio en cours de transfert, il revient très vite.</div>`}</div>`).join('')}`;
+const modList = () => [['final','Finalisation de votre apprentissage'], ...(EXAMPLES.length ? [['calls','Exemples d’appels']] : []), ['tools','Boîte à outils']];
 let DOCS = []; // documents PDF du stockage privé (bucket docs) : [titre, sous-titre, chemin]
 async function openDoc(i, ev){
   ev.preventDefault(); const w = window.open('', '_blank');
@@ -727,7 +739,7 @@ const finalMod = () => `<div class="sec" style="margin-top:40px"><h2>Module ${St
   <div class="panel" style="margin-top:12px"><span class="faint" style="font-size:13px">Fathom · Replay</span><b style="font-size:17px;margin:4px 0 8px;display:block">Live d’onboarding Cold Caller : le replay</b>
   <p class="mut" style="margin:0 0 14px;line-height:1.55">Pour obtenir la transcription du live, clique sur « Voir le replay en détail » ci-dessous, puis sur l’onglet « Transcript ».</p>
   <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px"><a class="btn" href="${esc(FATHOM_URL)}" target="_blank" rel="noopener">Voir le replay en détail ↗</a><button class="btn" onclick="var d=document.getElementById('fp0');d.hidden=!d.hidden;this.textContent=d.hidden?'☰ Voir le plan':'✕ Masquer le plan'">☰ Voir le plan</button></div>${fathomChapters()}${FATHOM_EMBED ? fvid(FATHOM_EMBED) : ''}</div>`;
-const toolbox = () => `<div class="sec" style="margin-top:40px"><h2>Module ${String(S.lessons.length+1).padStart(2,'0')} · Boîte à outils</h2><span class="pill">Dernier module</span></div>${rdvBlock()}
+const toolbox = () => `<div class="sec" style="margin-top:40px"><h2>Module ${String(S.lessons.length+modList().length-1).padStart(2,'0')} · Boîte à outils</h2><span class="pill">Dernier module</span></div>${rdvBlock()}
   <div class="grid" style="margin-top:12px">${SCRIPTS.map(([n,t,u],k)=>k===0 ? `<a class="panel tool main" href="${esc(u)}" target="_blank" rel="noopener" style="grid-column:1/-1"><span class="tag">★ SCRIPT PRINCIPAL</span><span style="font-size:13px;color:#e9dcb8;display:block;margin-top:10px">${esc(t)} · à utiliser en priorité</span><b style="font-size:21px;margin:4px 0 14px;display:block;color:#fff">${esc(n)}</b><span class="gold" style="font-weight:700">Ouvrir le script →</span></a>` + DOCS.map(docCard).join('') : `<a class="panel tool" href="${esc(u)}" target="_blank" rel="noopener" style="opacity:.8"><span class="faint" style="font-size:13px">Secondaire · ${esc(t)}</span><b style="font-size:16px;margin:4px 0 14px;display:block;font-weight:600">${esc(n)}</b><span class="silver">Ouvrir</span></a>`).join('')}${TOOLS.map(([n,t,u])=>`<a class="panel tool" href="${esc(u)}" target="_blank" rel="noopener"><span class="faint" style="font-size:13px">${esc(t)}</span><b style="font-size:17px;margin:4px 0 14px;display:block">${esc(n)}</b><span class="silver">Ouvrir</span></a>`).join('')}</div>`;
 
 /* ===== Recherche dans la formation ===== */
@@ -771,6 +783,7 @@ function fsResults(q){
   const secs = []; let total = 0;
   const add = (title, rows) => { if(rows.length){ total += rows.length; secs.push(`<h3 class="gold" style="margin:16px 0 4px;font-size:14px;text-transform:uppercase;letter-spacing:.06em">${title} · ${rows.length}</h3>${rows.join('')}`); } };
   add('Leçons de formation', S.lessons.map((l,n) => fsHit(l.title+' '+(l.description||''), terms) ? fsRow('Module '+String(n).padStart(2,'0'), fsMark(l.title,terms) + (l.description?`<span class="mut" style="display:block;font-size:13.5px">${fsMark(l.description,terms)}</span>`:''), `fsGo(${l.id})`) : '').filter(Boolean));
+  add('Exemples d’appels', EXAMPLES.filter(e => fsHit(e.title+' '+(e.steps||[]).join(' '), terms)).map(e => fsRow('Exemple', fsMark(e.title,terms)+`<span class="mut" style="display:block;font-size:13.5px">${fsMark((e.steps||[]).join(' → '),terms)}</span>`, `fsGo('calls')`)));
   const reps = []; let nrep = 0;
   REPLAYS.map((r,i)=>({r,i})).reverse().forEach(({r,i}) => {
     const rows = [];
@@ -814,16 +827,16 @@ const fsBar = () => `<section style="margin:0 0 30px;padding:0 0 28px;border-bot
 const linkify = t => esc(t).replace(/https:\/\/[^\s<()]+/g, u => `<a href="${u}" target="_blank" rel="noopener" style="color:#fff;word-break:break-all">${u}</a>`);
 function vFormation(){
   if(!S.lessons.length){ view().innerHTML = '<h1>Formation</h1><div class="panel" style="margin-top:0">Aucune leçon pour le moment.</div>' + finalMod() + replaysBlock() + toolbox(); return; }
-  const sp = S.openLesson==='final' || S.openLesson==='tools';
+  const sp = ['final','calls','tools'].includes(S.openLesson);
   const cur = S.lessons.find(l=>l.id===S.openLesson) || S.lessons[0];
   const dn = S.lessons.filter(l=>S.ldone.has(l.id)).length;
   view().innerHTML = `${fsBar()}<h1>Formation</h1><p class="mut" style="margin:-12px 0 22px">${dn} / ${S.lessons.length} vidéos vues</p>
     <div class="fgrid">
-    ${sp ? `<div class="fleft">${S.openLesson==='final' ? finalMod() : toolbox()}<label class="row" style="color:#fff;font-size:15px;margin:18px 0 0;gap:10px"><input type="checkbox" ${S.rdone.has('module:'+S.openLesson)?'checked':''} onchange="modSeen('${S.openLesson}',this.checked)">J'ai vu cette vidéo</label></div>` : `<div class="panel" style="margin:0"><div class="vstick">${cur.youtube_id.length > 15 ? vplayer(cur.youtube_id) : `<iframe style="aspect-ratio:16/9" src="https://www.youtube-nocookie.com/embed/${esc(cur.youtube_id)}?rel=0&modestbranding=1" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>`}</div>
+    ${sp ? `<div class="fleft">${S.openLesson==='final' ? finalMod() : S.openLesson==='calls' ? callsMod() : toolbox()}<label class="row" style="color:#fff;font-size:15px;margin:18px 0 0;gap:10px"><input type="checkbox" ${S.rdone.has('module:'+S.openLesson)?'checked':''} onchange="modSeen('${S.openLesson}',this.checked)">${S.openLesson==='calls'?'J’ai écouté ces appels':'J\'ai vu cette vidéo'}</label></div>` : `<div class="panel" style="margin:0"><div class="vstick">${cur.youtube_id.length > 15 ? vplayer(cur.youtube_id) : `<iframe style="aspect-ratio:16/9" src="https://www.youtube-nocookie.com/embed/${esc(cur.youtube_id)}?rel=0&modestbranding=1" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>`}</div>
     <div class="vmeta"><p class="faint" style="margin:16px 0 2px;font-size:13px;text-transform:uppercase;letter-spacing:.08em">Module ${String(S.lessons.indexOf(cur)).padStart(2,'0')}</p><h2 style="margin:0 0 10px">${esc(cur.title)}</h2>
     ${cur.description?`<p class="mut" style="margin:0 0 14px;line-height:1.55">${linkify(cur.description)}</p>`:''}
     <label class="row" style="color:#fff;font-size:15px;margin:0;gap:10px"><input type="checkbox" id="seen" ${S.ldone.has(cur.id)?'checked':''}>J'ai vu cette vidéo</label></div></div>`}
-    <div class="panel" style="margin:0;padding:14px 18px"><h2 style="margin:0 0 4px">Sommaire</h2>${S.lessons.map((l,n)=>`<div class="todo" style="padding:12px 0"><span class="dot" style="${S.ldone.has(l.id)?'background:var(--ok)':''}"></span><span class="rk" style="min-width:22px">${String(n).padStart(2,'0')}</span><a href="#" data-l="${l.id}" style="color:${!sp&&l.id===cur.id?'#fff':'var(--dim)'};text-decoration:none;font-weight:${!sp&&l.id===cur.id?700:500};flex:1">${esc(l.title)}</a></div>`).join('')}${[['final','Finalisation de votre apprentissage'],['tools','Boîte à outils']].map(([k,t],j)=>`<div class="todo" style="padding:12px 0"><span class="dot" style="${S.rdone.has('module:'+k)?'background:var(--ok)':'opacity:.35'}"></span><span class="rk" style="min-width:22px">${String(S.lessons.length+j).padStart(2,'0')}</span><a href="#" data-l="${k}" style="color:${S.openLesson===k?'#fff':'var(--dim)'};text-decoration:none;font-weight:${S.openLesson===k?700:500};flex:1">${t}</a></div>`).join('')}</div></div>` + replaysBlock();
+    <div class="panel" style="margin:0;padding:14px 18px"><h2 style="margin:0 0 4px">Sommaire</h2>${S.lessons.map((l,n)=>`<div class="todo" style="padding:12px 0"><span class="dot" style="${S.ldone.has(l.id)?'background:var(--ok)':''}"></span><span class="rk" style="min-width:22px">${String(n).padStart(2,'0')}</span><a href="#" data-l="${l.id}" style="color:${!sp&&l.id===cur.id?'#fff':'var(--dim)'};text-decoration:none;font-weight:${!sp&&l.id===cur.id?700:500};flex:1">${esc(l.title)}</a></div>`).join('')}${modList().map(([k,t],j)=>`<div class="todo" style="padding:12px 0"><span class="dot" style="${S.rdone.has('module:'+k)?'background:var(--ok)':'opacity:.35'}"></span><span class="rk" style="min-width:22px">${String(S.lessons.length+j).padStart(2,'0')}</span><a href="#" data-l="${k}" style="color:${S.openLesson===k?'#fff':'var(--dim)'};text-decoration:none;font-weight:${S.openLesson===k?700:500};flex:1">${t}</a></div>`).join('')}</div></div>` + replaysBlock();
   fsDraw();
   view().querySelectorAll('[data-l]').forEach(a => a.onclick = e => { e.preventDefault(); S.openLesson = isNaN(+a.dataset.l) ? a.dataset.l : +a.dataset.l; vFormation(); });
   const seenEl = document.getElementById('seen'); if(seenEl) seenEl.onchange = async e => {
