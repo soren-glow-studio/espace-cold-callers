@@ -297,7 +297,7 @@ async function loadAll(){
   S.lessons = ls.data||[]; S.ldone = new Set((ld.data||[]).map(r=>r.lesson_id));
   S.rdone = new Set((rd.data||[]).map(r=>r.replay_key));
   const c = ac.data?.value || {};
-  REPLAYS = [...(c.replays || []), ...(pc.data?.value?.replays || [])]; DOCS = c.docs || []; EXAMPLES = c.examples || []; TOOLS = c.tools || []; SCRIPTS = c.scripts || [];
+  REPLAYS = [...(c.replays || []), ...(pc.data?.value?.replays || [])]; DOCS = c.docs || []; EXAMPLES = c.examples || []; KITS = c.kits || []; TOOLS = c.tools || []; SCRIPTS = c.scripts || [];
   RDV_VIDEO = c.rdv_video || ''; CALENDLY = c.calendly || ''; TEAM_HIDDEN = c.team_hidden || [];
   FATHOM_URL = c.fathom_url || ''; FATHOM_CHAPTERS = c.fathom_chapters || [];
   FATHOM_EMBED = FATHOM_URL.includes('/share/') ? FATHOM_URL.replace('/share/', '/embed/') : '';
@@ -704,6 +704,9 @@ async function vClassement(box){
 }
 
 let TOOLS = [];
+let KITS = []; // prompts à copier + vidéo : [{title, sub, video, prompt}]
+function copyKit(i, b){ navigator.clipboard.writeText(KITS[i].prompt).then(()=>{ const o=b.textContent; b.textContent='Copié ✓'; setTimeout(()=>b.textContent=o,1800); }); }
+const kitCard = (k,i) => `<div class="panel" style="margin-top:12px"><span class="faint" style="font-size:13px">${esc(k.sub||'')}</span><b style="font-size:18px;margin:4px 0 12px;display:block">${esc(k.title)}</b>${k.video?`<a class="btn" href="${esc(k.video)}" target="_blank" rel="noopener" style="display:inline-block;margin-bottom:14px">▶ Voir la vidéo</a>`:''}<div class="mut" style="font-size:13px;margin-bottom:6px">Prompt à copier-coller dans Claude :</div><div style="white-space:pre-wrap;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);border-radius:10px;padding:14px;line-height:1.6;font-size:14px">${esc(k.prompt)}</div><button class="btn" onclick="copyKit(${i},this)" style="margin-top:12px">Copier le prompt</button></div>`;
 let SCRIPTS = [];
 let EXAMPLES = []; // exemples d'appels : [{title, steps[], path, dur}] (audios MP3 dans le bucket docs)
 let AUD = {};
@@ -740,7 +743,7 @@ const finalMod = () => `<div class="sec" style="margin-top:40px"><h2>Module ${St
   <p class="mut" style="margin:0 0 14px;line-height:1.55">Pour obtenir la transcription du live, clique sur « Voir le replay en détail » ci-dessous, puis sur l’onglet « Transcript ».</p>
   <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px"><a class="btn" href="${esc(FATHOM_URL)}" target="_blank" rel="noopener">Voir le replay en détail ↗</a><button class="btn" onclick="var d=document.getElementById('fp0');d.hidden=!d.hidden;this.textContent=d.hidden?'☰ Voir le plan':'✕ Masquer le plan'">☰ Voir le plan</button></div>${fathomChapters()}${FATHOM_EMBED ? fvid(FATHOM_EMBED) : ''}</div>`;
 const toolbox = () => `<div class="sec" style="margin-top:40px"><h2>Module ${String(S.lessons.length+modList().length-1).padStart(2,'0')} · Boîte à outils</h2><span class="pill">Dernier module</span></div>${rdvBlock()}
-  <div class="grid" style="margin-top:12px">${SCRIPTS.map(([n,t,u],k)=>k===0 ? `<a class="panel tool main" href="${esc(u)}" target="_blank" rel="noopener" style="grid-column:1/-1"><span class="tag">★ SCRIPT PRINCIPAL</span><span style="font-size:13px;color:#e9dcb8;display:block;margin-top:10px">${esc(t)} · à utiliser en priorité</span><b style="font-size:21px;margin:4px 0 14px;display:block;color:#fff">${esc(n)}</b><span class="gold" style="font-weight:700">Ouvrir le script →</span></a>` + DOCS.map(docCard).join('') : `<a class="panel tool" href="${esc(u)}" target="_blank" rel="noopener" style="opacity:.8"><span class="faint" style="font-size:13px">Secondaire · ${esc(t)}</span><b style="font-size:16px;margin:4px 0 14px;display:block;font-weight:600">${esc(n)}</b><span class="silver">Ouvrir</span></a>`).join('')}${TOOLS.map(([n,t,u])=>`<a class="panel tool" href="${esc(u)}" target="_blank" rel="noopener"><span class="faint" style="font-size:13px">${esc(t)}</span><b style="font-size:17px;margin:4px 0 14px;display:block">${esc(n)}</b><span class="silver">Ouvrir</span></a>`).join('')}</div>`;
+  <div class="grid" style="margin-top:12px">${SCRIPTS.map(([n,t,u],k)=>k===0 ? `<a class="panel tool main" href="${esc(u)}" target="_blank" rel="noopener" style="grid-column:1/-1"><span class="tag">★ SCRIPT PRINCIPAL</span><span style="font-size:13px;color:#e9dcb8;display:block;margin-top:10px">${esc(t)} · à utiliser en priorité</span><b style="font-size:21px;margin:4px 0 14px;display:block;color:#fff">${esc(n)}</b><span class="gold" style="font-weight:700">Ouvrir le script →</span></a>` + DOCS.map(docCard).join('') : `<a class="panel tool" href="${esc(u)}" target="_blank" rel="noopener" style="opacity:.8"><span class="faint" style="font-size:13px">Secondaire · ${esc(t)}</span><b style="font-size:16px;margin:4px 0 14px;display:block;font-weight:600">${esc(n)}</b><span class="silver">Ouvrir</span></a>`).join('')}${TOOLS.map(([n,t,u])=>`<a class="panel tool" href="${esc(u)}" target="_blank" rel="noopener"><span class="faint" style="font-size:13px">${esc(t)}</span><b style="font-size:17px;margin:4px 0 14px;display:block">${esc(n)}</b><span class="silver">Ouvrir</span></a>`).join('')}</div>${KITS.map(kitCard).join('')}`;
 
 /* ===== Recherche dans la formation ===== */
 const fsNorm = t => Array.from(String(t||''), c => (c==='’' ? "'" : c.normalize('NFD')[0].toLowerCase())).join('');
@@ -800,7 +803,7 @@ function fsResults(q){
   const ob = fsSpoken(FATHOM_URL, terms, `fsGo('final')`);
   if(obRows.length + ob.n){ total += obRows.length + ob.n; secs.push(`<h3 class="gold" style="margin:16px 0 4px;font-size:14px;text-transform:uppercase;letter-spacing:.06em">Replay d’onboarding · ${obRows.length + ob.n}</h3>${obRows.join('')}${ob.html}`); }
   const tools = [
-    ...SCRIPTS.map(([n,t,u])=>[n, 'script de vente '+t]), ...DOCS.map(([n,t])=>[n, t+' fiche contexte vocabulaire']), ...TOOLS.map(([n,t])=>[n, t]),
+    ...SCRIPTS.map(([n,t,u])=>[n, 'script de vente '+t]), ...DOCS.map(([n,t])=>[n, t+' fiche contexte vocabulaire']), ...KITS.map(k=>[k.title, (k.sub||'')+' '+k.prompt]), ...TOOLS.map(([n,t])=>[n, t]),
     ['Comment réserver un RDV pris dans nos agendas','calendly rendez-vous'],['Ajouter des associés à l’appel','invité calendly'],['Inviter le prospect sur un autre e-mail','mail calendly'],['Régler le fuseau horaire sur Central European Time','calendly heure de la France']];
   add('Boîte à outils', tools.filter(([n,x])=>fsHit(n+' '+x,terms)).map(([n])=>fsRow('Outil', fsMark(n,terms), `fsGo('tools')`)));
   const wait = S.tx ? '' : '<p class="faint" style="margin:0 0 8px;font-size:13px">Chargement des transcriptions…</p>';
