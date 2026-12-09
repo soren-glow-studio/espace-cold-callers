@@ -412,6 +412,7 @@ const TM = [
   {k:'calls', l:'Appels tentés'},
   {k:'answered', l:'Décrochés', goal:GOAL},
   {k:'meetings', l:'RDV pris', goal:GOAL_RDV},
+  {k:'feedbacks', l:'Feedbacks', goal:2},
   {k:'pd', l:'% décroché', num:'answered', den:'calls'},
   {k:'pr', l:'% RDV', num:'meetings', den:'answered'}
 ];
@@ -423,7 +424,7 @@ function tmRanges(p){
   if(p==='jour'){ let y = dAdd(t,-1); while(!isWeekday(parse(y))) y = dAdd(y,-1); return {cur:[t,t], prev:[y,y]}; }
   const n = +p; return {cur:[dAdd(t,1-n),t], prev:[dAdd(t,1-2*n),dAdd(t,-n)]};
 }
-const tmAgg = rows => rows.reduce((a,r)=>{ a.n++; a.calls+=r.calls||0; a.answered+=r.answered||0; a.meetings+=r.meetings||0; return a; }, {n:0,calls:0,answered:0,meetings:0});
+const tmAgg = rows => rows.reduce((a,r)=>{ a.n++; a.calls+=r.calls||0; a.answered+=r.answered||0; a.meetings+=r.meetings||0; a.feedbacks+=r.feedbacks||0; return a; }, {n:0,calls:0,answered:0,meetings:0,feedbacks:0});
 const tmVal = (a,m) => !a.n ? null : m.den ? (a[m.den] ? a[m.num]/a[m.den]*100 : null) : a[m.k];
 const tmFmt = (v,m) => v===null ? '—' : m.den ? Math.round(v)+' %' : nf(v);
 function tmTrend(c, p, m){
@@ -437,12 +438,12 @@ async function tmLoad(){
   const pr = await sb.from('profiles').select('id,name').eq('role','caller').order('name');
   if(pr.error) return {error: pr.error.message};
   for(let i=0;;i+=1000){
-    const r = await sb.from('daily_stats').select('user_id,day,calls,answered,meetings').gte('day', from).order('day').order('user_id').range(i, i+999);
+    const r = await sb.from('daily_stats').select('user_id,day,calls,answered,meetings,feedbacks').gte('day', from).order('day').order('user_id').range(i, i+999);
     if(r.error) return {error: r.error.message};
     rows.push(...r.data); if(r.data.length < 1000) break;
   }
   // comptes à ne pas compter dans l'équipe (identifiants dans app_content, jamais dans le code)
-  return {callers: pr.data.filter(c => !TEAM_HIDDEN.includes(c.id)), rows: rows.filter(r => r.calls||r.answered||r.meetings)};
+  return {callers: pr.data.filter(c => !TEAM_HIDDEN.includes(c.id)), rows: rows.filter(r => r.calls||r.answered||r.meetings||r.feedbacks)};
 }
 async function teamDraw(){
   if(!adminView()) return;
@@ -578,7 +579,8 @@ async function vSaisie(box){
     <div class="grid"><div><label>Date</label><input type="date" id="d" value="${day}" max="${today()}"></div>
     <div><label>Appels passés</label><input type="number" min="0" id="c" value="${r.calls??''}"></div>
     <div><label>Décrochés</label><input type="number" min="0" id="a" value="${r.answered??''}"></div>
-    <div><label>Rendez-vous pris</label><input type="number" min="0" id="m" value="${r.meetings??''}"></div></div>
+    <div><label>Rendez-vous pris</label><input type="number" min="0" id="m" value="${r.meetings??''}"></div>
+    <div><label>Feedbacks faits (objectif 2)</label><input type="number" min="0" id="f" value="${r.feedbacks??''}"></div></div>
     <div class="row" style="margin-top:18px"><button class="btn pri" id="save">Enregistrer</button> <span id="msg" class="mut"></span></div></div>
   <div class="panel"><h2>Historique des appels</h2><div id="last"></div></div>
   <div class="panel"><h2>Historique des modifications</h2><div id="hist" class="mut">Chargement…</div></div>`;
@@ -586,7 +588,7 @@ async function vSaisie(box){
   dEl.onchange = () => { S.editDay = dEl.value; vSaisie(box); };
   document.getElementById('save').onclick = async () => {
     const v = id => Math.max(0, parseInt(document.getElementById(id).value||'0',10) || 0);
-    const row = { user_id:S.user.id, day:dEl.value, calls:v('c'), answered:v('a'), meetings:v('m') };
+    const row = { user_id:S.user.id, day:dEl.value, calls:v('c'), answered:v('a'), meetings:v('m'), feedbacks:v('f') };
     if(row.answered > row.calls) return document.getElementById('msg').textContent = '⚠️ Décrochés ne peut pas dépasser les appels.';
     if(row.meetings > row.answered) return document.getElementById('msg').textContent = '⚠️ Rendez-vous ne peut pas dépasser les décrochés.';
     const { error } = await sb.from('daily_stats').upsert(row, { onConflict:'user_id,day' });
@@ -595,7 +597,7 @@ async function vSaisie(box){
   };
   const histLoad = async d => {
     const { data } = await sb.from('stat_history').select('*').eq('user_id',S.user.id).eq('day',d).order('changed_at',{ascending:false});
-    document.getElementById('hist').innerHTML = (data&&data.length) ? `<table><tr><th>Modifié le</th><th>Appels</th><th>Décrochés</th><th>RDV</th></tr>${data.map(h=>`<tr><td>${new Date(h.changed_at).toLocaleString('fr-FR')}</td><td>${h.calls}</td><td>${h.answered}</td><td>${h.meetings}</td></tr>`).join('')}</table>` : 'Aucune saisie pour cette date.';
+    document.getElementById('hist').innerHTML = (data&&data.length) ? `<table><tr><th>Modifié le</th><th>Appels</th><th>Décrochés</th><th>RDV</th><th>Feedbacks</th></tr>${data.map(h=>`<tr><td>${new Date(h.changed_at).toLocaleString('fr-FR')}</td><td>${h.calls}</td><td>${h.answered}</td><td>${h.meetings}</td><td>${h.feedbacks??'-'}</td></tr>`).join('')}</table>` : 'Aucune saisie pour cette date.';
   };
   const lastRender = () => {
     const P = S.hper || 'semaine', now = new Date(), t = ymd(now), st = S.hc;
@@ -604,13 +606,13 @@ async function vSaisie(box){
     else if(P==='jour') from = t;
     else if(P==='mois') from = ymd(new Date(now.getFullYear(), now.getMonth(), 1));
     else { const m = new Date(now); m.setDate(m.getDate() - ((m.getDay()+6)%7)); from = ymd(m); }
-    const rows = Object.values(S.stats).filter(r => r.day>=from && r.day<=to && (r.calls||r.answered||r.meetings)).sort((x,y)=> y.day<x.day ? -1 : 1);
+    const rows = Object.values(S.stats).filter(r => r.day>=from && r.day<=to && (r.calls||r.answered||r.meetings||r.feedbacks)).sort((x,y)=> y.day<x.day ? -1 : 1);
     const sum = k => rows.reduce((q,r)=>q+(r[k]||0),0);
     const pk = rkPicker(st, lastRender);
     const box2 = document.getElementById('last');
     box2.innerHTML = `<div class="sub" style="margin:0 0 6px">${[['jour',"Aujourd'hui"],['semaine','Semaine'],['mois','Mois']].map(([k,l])=>`<button class="${!st.per&&P===k?'on':''}" data-hp2="${k}">${l}</button>`).join('')}${pk.btn}</div>${pk.panel}<div style="height:10px"></div>
-      <div class="row" style="gap:26px;margin:0 0 6px"><span><b style="font-size:22px">${nf(sum('calls'))}</b> <span class="mut">appels</span></span><span><b style="font-size:22px">${nf(sum('answered'))}</b> <span class="mut">décrochés</span></span><span><b class="gold" style="font-size:22px">${nf(sum('meetings'))}</b> <span class="mut">RDV</span></span></div>
-      ${rows.length ? `<table style="margin-top:6px"><tr><th>Date</th><th>Appels</th><th>Décrochés</th><th>RDV</th><th></th></tr>${rows.map(s=>`<tr><td>${parse(s.day).toLocaleDateString('fr-FR',{weekday:'short',day:'2-digit',month:'2-digit'})}</td><td>${s.calls}</td><td>${s.answered>=GOAL?'<span class="gold">'+s.answered+'</span>':s.answered}</td><td>${s.meetings}</td><td style="text-align:right"><button class="btn" data-e="${s.day}" style="height:30px;padding:0 12px;font-size:13px">Modifier</button></td></tr>`).join('')}</table>` : '<p class="mut" style="margin:10px 0 0">Aucun appel enregistré sur cette période.</p>'}`;
+      <div class="row" style="gap:26px;margin:0 0 6px"><span><b style="font-size:22px">${nf(sum('calls'))}</b> <span class="mut">appels</span></span><span><b style="font-size:22px">${nf(sum('answered'))}</b> <span class="mut">décrochés</span></span><span><b class="gold" style="font-size:22px">${nf(sum('meetings'))}</b> <span class="mut">RDV</span></span><span><b style="font-size:22px">${nf(sum('feedbacks'))}</b> <span class="mut">feedbacks</span></span></div>
+      ${rows.length ? `<table style="margin-top:6px"><tr><th>Date</th><th>Appels</th><th>Décrochés</th><th>RDV</th><th>Feedbacks</th><th></th></tr>${rows.map(s=>`<tr><td>${parse(s.day).toLocaleDateString('fr-FR',{weekday:'short',day:'2-digit',month:'2-digit'})}</td><td>${s.calls}</td><td>${s.answered>=GOAL?'<span class="gold">'+s.answered+'</span>':s.answered}</td><td>${s.meetings}</td><td>${s.feedbacks||0}</td><td style="text-align:right"><button class="btn" data-e="${s.day}" style="height:30px;padding:0 12px;font-size:13px">Modifier</button></td></tr>`).join('')}</table>` : '<p class="mut" style="margin:10px 0 0">Aucun appel enregistré sur cette période.</p>'}`;
     box2.querySelectorAll('[data-hp2]').forEach(b => b.onclick = () => { S.hper = b.dataset.hp2; st.per = null; st.open = false; st.start = null; lastRender(); });
     pk.bind(box2);
     box2.querySelectorAll('[data-e]').forEach(b => b.onclick = () => { S.editDay = b.dataset.e; vSaisie(box); window.scrollTo(0,0); });
@@ -894,9 +896,9 @@ async function vAdmin(){
   const rows = (pr.data||[]).filter(p=>p.role==='caller').map(p=>{
     const mine = (st.data||[]).filter(s=>s.user_id===p.id); const sum = k => mine.reduce((a,s)=>a+s[k],0);
     const td = mine.find(s=>s.day===t);
-    return `<tr><td><div class="row" style="flex-wrap:nowrap"><span class="av" style="width:34px;height:34px;font-size:13px;border-radius:10px">${esc(initials(p.name))}</span>${esc(p.name)}</div></td><td>${td?td.answered:'-'}</td><td>${sum('calls')}</td><td>${sum('answered')}</td><td class="gold">${sum('meetings')}</td><td>${(cd.data||[]).filter(x=>x.user_id===p.id).length}/${S.items.length}</td><td>${(ld.data||[]).filter(x=>x.user_id===p.id).length}/${S.lessons.length}</td></tr>`;
+    return `<tr><td><div class="row" style="flex-wrap:nowrap"><span class="av" style="width:34px;height:34px;font-size:13px;border-radius:10px">${esc(initials(p.name))}</span>${esc(p.name)}</div></td><td>${td?td.answered:'-'}</td><td>${sum('calls')}</td><td>${sum('answered')}</td><td class="gold">${sum('meetings')}</td><td>${sum('feedbacks')}</td><td>${(cd.data||[]).filter(x=>x.user_id===p.id).length}/${S.items.length}</td><td>${(ld.data||[]).filter(x=>x.user_id===p.id).length}/${S.lessons.length}</td></tr>`;
   }).join('');
-  view().innerHTML = `<h1>Admin</h1><div class="panel" style="margin:0 0 16px"><h2>Voir comme un caller</h2><p class="mut" style="margin:0 0 14px">Affiche la plateforme exactement comme tes cold callers la voient (accueil, formation, stats, profil). Un bandeau te permet de revenir ici.</p><button class="btn pri" id="asCaller">Passer à la vue caller</button></div><div class="panel" style="margin:0 0 16px"><h2>Vidéos</h2><p class="mut" style="margin:0 0 14px">${videoIds().filter(i=>VID[i]).length} / ${videoIds().length} en place. Sélectionne tous les fichiers .mp4 préparés, en une fois.</p><label class="btn" style="display:inline-flex;margin:0;color:#fff">Envoyer des vidéos<input type="file" id="upf" accept="video/mp4" multiple style="display:none"></label><p class="faint" id="upl" style="margin:10px 0 0;font-size:14px"></p></div>${linksHtml}<div class="panel" ${linksHtml?'':'style="margin-top:0"'}><h2>Cold callers · du ${parse(af).toLocaleDateString('fr-FR')} au ${parse(at).toLocaleDateString('fr-FR')}</h2>${pbar}<div style="overflow:auto"><table><tr><th>Nom</th><th>Décrochés auj.</th><th>Appels</th><th>Décrochés</th><th>RDV</th><th>Roadmap</th><th>Vidéos</th></tr>${rows ? `<tr style="font-weight:700"><td>Total</td><td>-</td><td>${sumAll('calls')}</td><td>${sumAll('answered')}</td><td class="gold">${sumAll('meetings')}</td><td>-</td><td>-</td></tr>`+rows : '<tr><td colspan=7>Aucun cold caller.</td></tr>'}</table></div>
+  view().innerHTML = `<h1>Admin</h1><div class="panel" style="margin:0 0 16px"><h2>Voir comme un caller</h2><p class="mut" style="margin:0 0 14px">Affiche la plateforme exactement comme tes cold callers la voient (accueil, formation, stats, profil). Un bandeau te permet de revenir ici.</p><button class="btn pri" id="asCaller">Passer à la vue caller</button></div><div class="panel" style="margin:0 0 16px"><h2>Vidéos</h2><p class="mut" style="margin:0 0 14px">${videoIds().filter(i=>VID[i]).length} / ${videoIds().length} en place. Sélectionne tous les fichiers .mp4 préparés, en une fois.</p><label class="btn" style="display:inline-flex;margin:0;color:#fff">Envoyer des vidéos<input type="file" id="upf" accept="video/mp4" multiple style="display:none"></label><p class="faint" id="upl" style="margin:10px 0 0;font-size:14px"></p></div>${linksHtml}<div class="panel" ${linksHtml?'':'style="margin-top:0"'}><h2>Cold callers · du ${parse(af).toLocaleDateString('fr-FR')} au ${parse(at).toLocaleDateString('fr-FR')}</h2>${pbar}<div style="overflow:auto"><table><tr><th>Nom</th><th>Décrochés auj.</th><th>Appels</th><th>Décrochés</th><th>RDV</th><th>Feedbacks</th><th>Roadmap</th><th>Vidéos</th></tr>${rows ? `<tr style="font-weight:700"><td>Total</td><td>-</td><td>${sumAll('calls')}</td><td>${sumAll('answered')}</td><td class="gold">${sumAll('meetings')}</td><td>${sumAll('feedbacks')}</td><td>-</td><td>-</td></tr>`+rows : '<tr><td colspan=8>Aucun cold caller.</td></tr>'}</table></div>
   <p class="faint" style="font-size:13px;margin:16px 0 0">Ajout d'un cold caller : Supabase → Authentication → Add user (cocher « Auto confirm »).</p></div>
   <div class="panel"><h2>Périodes d'essai (30 jours)</h2><div style="overflow:auto"><table><tr><th>Nom</th><th>Début de l'essai</th><th>Avancement</th></tr>${(pr.data||[]).filter(p=>p.role==='caller').map(p=>{ const ti = trialInfo(p.trial_start); const txt = !ti ? '<span class="faint">À définir</span>' : ti.el<0 ? 'Commence le '+parse(ti.start).toLocaleDateString('fr-FR') : ti.day>30 ? 'Terminé' : 'Jour '+ti.day+' / 30'; return `<tr><td>${esc(p.name)}</td><td><input type="date" data-ts="${p.id}" value="${p.trial_start||''}" style="max-width:170px"></td><td data-tx="${p.id}">${txt}</td></tr>`; }).join('')||'<tr><td colspan=3 class="faint">Aucun cold caller.</td></tr>'}</table></div><p id="tsmsg" class="faint" style="font-size:13px;margin:12px 0 0">Choisis la date : elle s'enregistre toute seule.</p></div>
   <div class="panel"><h2>Historique des modifications</h2><div style="overflow:auto"><table><tr><th>Modifié le</th><th>Nom</th><th>Jour</th><th>Appels</th><th>Décrochés</th><th>RDV</th></tr>${(hs.data||[]).map(h=>`<tr><td>${new Date(h.changed_at).toLocaleString('fr-FR')}</td><td>${esc(nameOf(h.user_id))}</td><td>${parse(h.day).toLocaleDateString('fr-FR')}</td><td>${h.calls}</td><td>${h.answered}</td><td>${h.meetings}</td></tr>`).join('')||'<tr><td colspan=6 class="faint">Aucune modification.</td></tr>'}</table></div></div>
